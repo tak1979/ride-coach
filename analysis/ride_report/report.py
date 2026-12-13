@@ -590,6 +590,38 @@ def _throttle_off_before(ch, i, lookback_m=400.0):
     return float(s[wrap[-1]] - total) if len(wrap) else None
 
 
+def _throttle_on_after(ch, i, close_s=None, hold_s=0.5, ahead_m=300.0):
+    """Distance where the throttle opens again for this corner (>= OFF_LEVEL % and held for hold_s), or None.
+
+    The search starts at the throttle-close point (or the lap start) and ends ahead_m past the slowest
+    point i. A short blip while braking (shorter than hold_s) does not count.
+    """
+    if "throttle" not in ch:
+        return None
+    s, t, th = ch["s"], ch["t"], ch["throttle"]
+    a = int(np.searchsorted(s, close_s)) if close_s is not None and close_s > 0 else 0
+    b = int(np.searchsorted(s, s[i] + ahead_m))
+    up = th >= OFF_LEVEL
+    for j in range(max(a, 1), min(b, len(s))):
+        if up[j] and not up[j - 1]:
+            k = int(np.searchsorted(t, t[j] + hold_s))
+            if k <= len(t) and up[j:k].all():
+                return float(s[j])
+    return None
+
+
+def sector_time_gaps(ref, cmp, corners):
+    """Time gained/lost by the comparison lap in each stretch between corners: list of (from, to, seconds).
+
+    Stretches are start -> corner 1 -> ... -> last corner -> finish. + = the comparison lap is slower there.
+    """
+    s, dt = time_delta(ref, cmp)
+    cuts = [0.0] + [c[1] for c in corners] + [float(s[-1])]
+    at = np.interp(cuts, s, dt)
+    names = ["S/F"] + [str(n) for n in range(1, len(corners) + 1)] + ["S/F"]
+    return [(names[k], names[k + 1], float(at[k + 1] - at[k])) for k in range(len(cuts) - 1)]
+
+
 def corner_rows(ref, cmp=None, window_m=40.0):
     """One row per corner of the main lap, for the AI text.
 
@@ -602,16 +634,21 @@ def corner_rows(ref, cmp=None, window_m=40.0):
     scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
     for n, (i, s, v) in enumerate(find_corners(ref), start=1):
         off = _throttle_off_before(ref, i)
-        row = {"n": n, "s": s, "vmin": v, "off_s": off, "off_m": float(s - off) if off is not None else None}
+        on = _throttle_on_after(ref, i, off)
+        row = {"n": n, "s": s, "vmin": v, "off_s": off, "off_m": float(s - off) if off is not None else None,
+               "on_s": on, "on_m": float(on - s) if on is not None else None}
         if cmp is not None:
             cs = cmp["s"] * scale
             m = (cs > s - window_m) & (cs < s + window_m)
             if m.any():
                 k = int(np.flatnonzero(m)[int(np.argmin(cmp["speed"][m]))])
                 row["cmp_vmin"] = float(cmp["speed"][k])
-                off_k = _throttle_off_before({**cmp, "s": cs}, k)
+                cch = {**cmp, "s": cs}
+                off_k = _throttle_off_before(cch, k)
                 row["cmp_off_s"] = off_k
                 row["cmp_off_m"] = float(cs[k] - off_k) if off_k is not None else None
+                on_k = _throttle_on_after(cch, k, off_k)
+                row["cmp_on_s"] = on_k
         rows.append(row)
     return rows
 

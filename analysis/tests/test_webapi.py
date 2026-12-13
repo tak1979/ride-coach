@@ -42,8 +42,26 @@ def test_text_lists_corners_and_says_brake_is_not_logged():
     t = run()["text"]
     assert "## コーナー別" in t and "アクセルを閉じた位置" in t
     assert "ブレーキ操作はデータにありません" in t and "セクター最高速" in t
-    assert "比較の最低速" in t
-    assert "比較の最低速" not in run(compare={"kind": "none"})["text"]
+    assert "## 比較周との違い" in t and "最低速の差" in t
+    assert "## 比較周との違い" not in run(compare={"kind": "none"})["text"]
+
+
+def test_text_has_spread_throttle_open_and_sector_gaps():
+    t = run()["text"]
+    assert "有効な周のばらつき" in t and "標準偏差" in t
+    assert "開け始めた位置" in t
+    assert "区間ごとのタイム差" in t and "S/F→1" in t
+    assert "## データの注意点" in t and "気になる点は見つかりませんでした" in t
+
+
+def test_data_checks_flag_dead_columns_and_gaps():
+    lines = SAMPLE.strip().splitlines()
+    head, rows = lines[0], lines[1:]
+    rows = rows[:900] + rows[960:]  # 6 s missing inside a lap
+    text = "\n".join([head + ",AFR"] + [r + ",0" for r in rows]) + "\n"
+    t = json.loads(webapi.analyze(text, json.dumps({"lang": "en", "vehicle": VEHICLE, "rider": None})))["text"]
+    assert "全行が0の列" in t and "AFR" in t
+    assert "記録が" in t and "途切れています" in t
 
 
 def test_svg_pages_for_the_phone():

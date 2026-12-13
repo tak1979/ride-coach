@@ -57,6 +57,25 @@ def test_throttle_closed_before_the_line_counts_for_the_first_corner():
     assert abs(rows[0]["off_m"] - (rows[0]["s"] + 50)) < 1  # 50 m before the line plus the corner's distance
 
 
+def test_throttle_open_ignores_a_short_blip_and_sector_gaps_add_up():
+    from ride_report.report import corner_rows, sector_time_gaps, time_delta
+
+    ch = _lap([(0, 120), (150, 140), (300, 70), (500, 140), (800, 90), (1000, 138), (1200, 110)])
+    s = ch["s"]
+    # closed at 200 m, a 5 m blip at 260 m (shorter than 0.5 s), opened for good at 310 m
+    th = np.where((s > 200) & (s < 310), 0.0, 100.0)
+    th[(s > 260) & (s < 265)] = 60.0
+    th[(s > 700) & (s < 800)] = 0.0
+    ch["throttle"] = th
+    rows = corner_rows(ch)
+    assert abs(rows[0]["on_s"] - 310) < 3 and rows[0]["on_m"] > 0
+    slower = _lap([(0, 118), (150, 138), (300, 68), (500, 138), (800, 88), (1000, 136), (1200, 108)])
+    gaps = sector_time_gaps(ch, slower, find_corners(ch))
+    assert [g[0] for g in gaps] == ["S/F", "1", "2"] and gaps[-1][1] == "S/F"
+    total = time_delta(ch, slower)[1][-1]
+    assert abs(sum(g[2] for g in gaps) - total) < 1e-6 and all(g[2] > 0 for g in gaps)
+
+
 def test_no_corners_no_callouts():
     ch = _lap([(0, 100), (1200, 100)])
     assert find_corners(ch) == []

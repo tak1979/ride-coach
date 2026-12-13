@@ -84,4 +84,15 @@ def load_log(path, preset="auto"):
         df["speed"] = np.gradient(s, df.t.values) * 3.6
     df.attrs["preset"] = preset
     df.attrs["source"] = path.name
+    df.attrs["dead_columns"] = dead_columns(raw)
     return df
+
+
+def dead_columns(raw):
+    """Numeric columns that are 0 in every row: the sensor is not connected or not logged."""
+    out = []
+    for c in raw.columns:
+        v = pd.to_numeric(raw[c], errors="coerce")
+        if v.notna().mean() > 0.9 and (v.fillna(0) == 0).all():
+            out.append(c)
+    return out

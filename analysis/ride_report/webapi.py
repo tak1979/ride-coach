@@ -14,11 +14,11 @@ from matplotlib import font_manager
 
 from .fonts import find_japanese_font
 from .gearing import estimate_gear, resolve_kappa
-from .geo import lateral_g, long_g
+from .geo import lateral_g, long_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate
 from .loader import load_log
 from .report import (TEXT, build_report, corner_rows, find_corners, pick_channels, render_pngs,
-                     sector_top_speeds)
+                     sector_time_gaps, sector_top_speeds)
 
 
 def setup_fonts(paths_json):
@@ -41,11 +41,16 @@ def _load(csv_text):
         p = Path(d) / "log.csv"
         p.write_text(csv_text, encoding="utf-8")
         df = load_log(p)
+    attrs = dict(df.attrs)
     if df.attrs.get("preset") == "drogger":
         if "lap" in df:
             df = df[df["lap"] >= 0].reset_index(drop=True)  # Lap = -1 is the time before the first lap
         if "throttle" in df:
             df["throttle"] = df["throttle"].clip(0, 100)
+    for c in ("throttle", "rpm"):  # a channel that is 0 everywhere was not connected: treat it as missing
+        if c in df and (df[c].fillna(0) == 0).all():
+            df = df.drop(columns=c)
+    df.attrs.update(attrs)
     if "lap" in df:
         return df, laps_by_column(df), None
     # No lap numbers: take the log's first point as the start/finish line.
@@ -68,6 +73,36 @@ def inspect(csv_text):
     })
 
 
+def data_checks(df, laps, gap_s=1.0, dist_tol=0.05):
+    """Things in the log worth a warning, as plain sentences (empty list = nothing found)."""
+    notes = []
+    dead = df.attrs.get("dead_columns") or []
+    if dead:
+        notes.append("全行が0の列（センサー未接続か記録なし。解析に使っていません）: " + ", ".join(dead))
+    valid = [l for l in laps if l.get("valid")]
+    dist = {}
+    for l in valid:
+        g = df.iloc[l["i0"]:l["i1"] + 1]
+        dt = np.diff(g.t.values)
+        if len(dt) and dt.max() > gap_s:
+            notes.append(f"周 {l['no']}: 記録が {dt.max():.1f} 秒途切れています（その周の波形・タイム差は不正確な可能性）")
+        x, y = to_xy(g.lat.values, g.lon.values)
+        dist[l["no"]] = float(np.hypot(np.diff(x), np.diff(y)).sum())
+    if len(dist) >= 3:
+        med = float(np.median(list(dist.values())))
+        for no, d in dist.items():
+            if med > 0 and abs(d / med - 1) > dist_tol:
+                notes.append(f"周 {no}: 走行距離 {d:.0f} m が中央値 {med:.0f} m と {100 * (d / med - 1):+.0f}% 違います"
+                             "（GPS の乱れか周回の区切りずれの可能性）")
+    return notes
+
+
+def _sg(x):
+    """Signed whole number without "-0"."""
+    n = int(round(x))
+    return "±0" if n == 0 else f"{n:+d}"
+
+
 def _pos(s):
     """Distance from the start/finish line; negative = that many metres before the line (end of the lap)."""
     return f"線の手前 {-s:.0f} m" if s < 0 else f"{s:.0f} m"
@@ -78,38 +113,46 @@ def _corner_section(ref, cmp, main, cmp_desc):
     rows = corner_rows(ref, cmp)
     if not rows:
         return []
-    has_off = any(r["off_m"] is not None for r in rows)
-    out = ["", f"## コーナー別（周 {main['no']} 基準／比較: {cmp_desc}）",
+    has_th = "throttle" in ref
+    out = ["", f"## コーナー別（周 {main['no']}）",
            "コーナー番号は、速度が下がりきった点に走った順で自動で付けた番号です（公式の番号ではありません）。"
-           "距離はスタート/フィニッシュ線からの走行距離(m)で、比較周は全長を合わせて伸縮しています。"]
-    if has_off:
+           "距離はスタート/フィニッシュ線からの走行距離(m)です。"]
+    if has_th:
         out.append("ブレーキ操作はデータにありません。「アクセルを閉じた位置」＝スロットル開度が10%未満に下がった点で、"
-                   "減速の始まりを代用しています（その後のブレーキ強さ・タイミングは分かりません）。"
-                   "比較の「差」は 比較−基準 で、閉じた位置の差が＋なら比較周のほうが遅く（コーナーに近づいてから）閉じています。")
-        head = "コーナー | 距離 | 最低速 | アクセルを閉じた位置 | 閉じてから最低速まで"
+                   "減速の始まりを代用しています（その後のブレーキの強さ・タイミングは分かりません）。"
+                   "「開け始めた位置」＝閉じた後に開度が10%以上に戻り、0.5秒以上続いた点です"
+                   "（減速中の短い煽りは数えません）。最低速の点より手前ならマイナスです。")
+        out.append("コーナー | 距離 | 最低速 | アクセルを閉じた位置 | 閉じてから最低速まで | 開け始めた位置（最低速の点から）")
     else:
-        out.append("このログにはスロットルの列がないため、アクセルを閉じた位置は分かりません（最低速のみ）。")
-        head = "コーナー | 距離 | 最低速"
-    if cmp is not None:
-        head += " | 比較の最低速(差) | " + ("比較の閉じた位置(差) | 比較の閉じてから最低速まで" if has_off else "")
-    out.append(head.rstrip(" |"))
+        out.append("このログにはスロットルの列がないため、アクセルの位置は分かりません（最低速のみ）。")
+        out.append("コーナー | 距離 | 最低速")
     for r in rows:
         cells = [f"{r['n']}", f"{r['s']:.0f} m", f"{r['vmin']:.0f} km/h"]
-        if has_off:
+        if has_th:
             cells += [_pos(r["off_s"]) if r["off_s"] is not None else "-",
-                      f"{r['off_m']:.0f} m" if r["off_m"] is not None else "-"]
-        if cmp is not None:
-            if "cmp_vmin" in r:
-                cells.append(f"{r['cmp_vmin']:.0f} km/h ({r['cmp_vmin'] - r['vmin']:+.0f})")
-                if has_off:
-                    if r.get("cmp_off_s") is not None and r["off_s"] is not None:
-                        d = r["cmp_off_s"] - r["off_s"]
-                        cells += [f"{_pos(r['cmp_off_s'])} ({d:+.0f} m)", f"{r['cmp_off_m']:.0f} m"]
-                    else:
-                        cells += ["-", "-"]
-            else:
-                cells += ["-"] * (3 if has_off else 1)
+                      f"{r['off_m']:.0f} m" if r["off_m"] is not None else "-",
+                      f"{_sg(r['on_m'])} m" if r["on_m"] is not None else "-"]
         out.append(" | ".join(cells))
+
+    if cmp is not None:
+        out += ["", f"## 比較周との違い（比較: {cmp_desc}）",
+                "差はすべて 比較−周 " + f"{main['no']}" + "。比較周は全長を合わせて伸縮しています。"
+                + ("閉じた位置・開け始めた位置の差が＋なら、比較周のほうが先（コース上で後ろ）で操作しています。" if has_th else "")]
+        out.append("コーナー | 最低速の差" + (" | 閉じた位置の差 | 開け始めた位置の差" if has_th else ""))
+        for r in rows:
+            if "cmp_vmin" not in r:
+                continue
+            cells = [f"{r['n']}", f"{_sg(r['cmp_vmin'] - r['vmin'])} km/h"]
+            if has_th:
+                for a, b in (("cmp_off_s", "off_s"), ("cmp_on_s", "on_s")):
+                    cells.append(f"{_sg(r[a] - r[b])} m" if r.get(a) is not None and r.get(b) is not None else "-")
+            out.append(" | ".join(cells))
+        gaps = sector_time_gaps(ref, cmp, find_corners(ref))
+        out += ["", "区間ごとのタイム差（＋＝比較周がその区間で遅い。区間はコーナーの最低速の点で区切り、S/F＝スタート/フィニッシュ線）:",
+                ", ".join(f"{a}→{b} {d:+.2f}秒" for a, b, d in gaps)]
+        worst = max(gaps, key=lambda g: g[2])
+        if worst[2] > 0.02:
+            out.append(f"比較周が一番失っている区間: {worst[0]}→{worst[1]}（{worst[2]:+.2f}秒）")
     tops = sector_top_speeds(ref, find_corners(ref))
     if tops:
         out.append("")
@@ -133,6 +176,10 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
     valid = [l for l in laps if l.get("valid")]
     out.append(f"周回数(有効/全体): {len(valid)} / {len(laps)}")
     out.append(f"ベストラップ: {fmt_time(best['time'])} (周 {best['no']})" if best else "ベストラップ: -")
+    if len(valid) >= 3:
+        vt = np.array([l["time"] for l in valid])
+        out.append(f"有効な周のばらつき: 中央値 {fmt_time(float(np.median(vt)))}（ベスト +{np.median(vt) - best['time']:.2f}秒）"
+                   f"、標準偏差 {vt.std(ddof=1):.2f}秒、ベスト+0.5秒以内 {int((vt <= best['time'] + 0.5).sum())}/{len(vt)} 周")
     if main is not None:
         out.append(f"解析した周: 周 {main['no']} ({fmt_time(main['time'])})")
     out.append(f"比較先: {cmp_desc}")
@@ -163,9 +210,12 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
                    f"{'○' if l['valid'] else '×(除外)'}")
     if ref is not None and main is not None:
         out += _corner_section(ref, cmp, main, cmp_desc)
+    notes = data_checks(df, laps)
+    out += ["", "## データの注意点"] + ([f"- {n}" for n in notes] if notes else ["- 気になる点は見つかりませんでした"])
     out.append("")
     out.append("上のデータを見て、走りの改善点を3つ、優先度順に教えてください。"
-               "ブレーキの位置はデータにないので、アクセルを閉じた位置と最低速から判断し、推測の部分はそう書いてください。")
+               "ブレーキの位置はデータにないので、アクセルを閉じた位置・開け始めた位置と最低速から判断し、"
+               "推測の部分はそう書いてください。どのコーナー（番号）の話かも書いてください。")
     return "\n".join(out)
 
 
