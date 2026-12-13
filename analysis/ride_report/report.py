@@ -544,6 +544,78 @@ class PngSink:
         self.pages.append(buf.getvalue())
 
 
+def pick_channels(T, df, laps, compare_no, origin, main_no=None, teacher=None, no_compare=False):
+    """Main lap and its comparison lap as channels: (main, ref, ref_label, cmp, cmp_label).
+
+    main_no    : lap number to treat as the main lap (default: the best lap)
+    teacher    : dict(df=, lap=, label=) -> compare the main lap with this lap of another log
+    no_compare : no comparison lap
+    """
+    main = best_lap(laps)
+    if main_no is not None:
+        main = next((l for l in laps if l["no"] == main_no), None)
+        if main is None:
+            raise ValueError(f"main lap {main_no}: no such lap (laps: {', '.join(str(l['no']) for l in laps)})")
+    o = origin if origin is not None else (df.lat.values[main["i0"]], df.lon.values[main["i0"]])
+    ref = lap_channels(df, main["i0"], main["i1"], o)
+    ref_label = f"{T['lap']} {main['no']} ({fmt_time(main['time'])})"
+    cmp = cmp_label = None
+    if teacher is not None:
+        tl = teacher["lap"]
+        cmp = lap_channels(teacher["df"], tl["i0"], tl["i1"], o)
+        cmp_label = f"{T['teacher']} {teacher['label']} ({fmt_time(tl['time'])})"
+    elif not no_compare:
+        cmp_lap = compare_lap(laps, main, compare_no)
+        if cmp_lap is not None:
+            cmp = lap_channels(df, cmp_lap["i0"], cmp_lap["i1"], o)
+            cmp_label = f"{T['lap']} {cmp_lap['no']} ({fmt_time(cmp_lap['time'])})"
+    return main, ref, ref_label, cmp, cmp_label
+
+
+def _throttle_off_before(ch, i, lookback_m=400.0):
+    """Distance of the last throttle-closed point before sample i (within lookback_m), or None.
+
+    A corner just after the start/finish line may have its throttle-close at the end of the lap, so that is
+    searched too and returned as a negative distance (metres before the line).
+    """
+    off = throttle_off_points(ch)
+    if not len(off):
+        return None
+    s, total = ch["s"], ch["s"][-1]
+    here = off[(off <= i) & (s[i] - s[off] <= lookback_m)]
+    if len(here):
+        return float(s[here[-1]])
+    wrap = off[(s[i] + (total - s[off])) <= lookback_m]
+    wrap = wrap[wrap > i]
+    return float(s[wrap[-1]] - total) if len(wrap) else None
+
+
+def corner_rows(ref, cmp=None, window_m=40.0):
+    """One row per corner of the main lap, for the AI text.
+
+    Each row: n, s (distance of the slowest point), vmin, off_m (how far before the slowest point the throttle
+    closed, None without a throttle channel), and for the comparison lap the same values (cmp_*) with distances
+    scaled to the main lap's length. dvmin = cmp - main; doff_s = comparison closes the throttle this many metres
+    later (+) or earlier (-) than the main lap.
+    """
+    rows = []
+    scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
+    for n, (i, s, v) in enumerate(find_corners(ref), start=1):
+        off = _throttle_off_before(ref, i)
+        row = {"n": n, "s": s, "vmin": v, "off_s": off, "off_m": float(s - off) if off is not None else None}
+        if cmp is not None:
+            cs = cmp["s"] * scale
+            m = (cs > s - window_m) & (cs < s + window_m)
+            if m.any():
+                k = int(np.flatnonzero(m)[int(np.argmin(cmp["speed"][m]))])
+                row["cmp_vmin"] = float(cmp["speed"][k])
+                off_k = _throttle_off_before({**cmp, "s": cs}, k)
+                row["cmp_off_s"] = off_k
+                row["cmp_off_m"] = float(cs[k] - off_k) if off_k is not None else None
+        rows.append(row)
+    return rows
+
+
 def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False):
     with matplotlib.rc_context(STYLE):
         _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no, teacher, no_compare)
@@ -570,24 +642,7 @@ def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, t
         _page_speed(pdf, T, ch, T["whole"])
         _page_gg_laptimes(pdf, T, ch, [])
         return
-    main = best
-    if main_no is not None:
-        main = next((l for l in laps if l["no"] == main_no), None)
-        if main is None:
-            raise ValueError(f"main lap {main_no}: no such lap (laps: {', '.join(str(l['no']) for l in laps)})")
-    o = origin if origin is not None else (df.lat.values[main["i0"]], df.lon.values[main["i0"]])
-    ref = lap_channels(df, main["i0"], main["i1"], o)
-    ref_label = f"{T['lap']} {main['no']} ({fmt_time(main['time'])})"
-    cmp = cmp_label = None
-    if teacher is not None:
-        tl = teacher["lap"]
-        cmp = lap_channels(teacher["df"], tl["i0"], tl["i1"], o)
-        cmp_label = f"{T['teacher']} {teacher['label']} ({fmt_time(tl['time'])})"
-    elif not no_compare:
-        cmp_lap = compare_lap(laps, main, compare_no)
-        if cmp_lap is not None:
-            cmp = lap_channels(df, cmp_lap["i0"], cmp_lap["i1"], o)
-            cmp_label = f"{T['lap']} {cmp_lap['no']} ({fmt_time(cmp_lap['time'])})"
+    _, ref, ref_label, cmp, cmp_label = pick_channels(T, df, laps, compare_no, origin, main_no, teacher, no_compare)
     corners = find_corners(ref)
     _page_map(pdf, T, ref, ref_label, cmp, cmp_label, corners)
     _page_speed(pdf, T, ref, ref_label, cmp, cmp_label, corners)

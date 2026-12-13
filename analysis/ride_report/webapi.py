@@ -17,7 +17,8 @@ from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, long_g
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate
 from .loader import load_log
-from .report import build_report, render_pngs
+from .report import (TEXT, build_report, corner_rows, find_corners, pick_channels, render_pngs,
+                     sector_top_speeds)
 
 
 def setup_fonts(paths_json):
@@ -67,7 +68,59 @@ def inspect(csv_text):
     })
 
 
-def summary_text(df, laps, vehicle, rider, main, cmp_desc):
+def _pos(s):
+    """Distance from the start/finish line; negative = that many metres before the line (end of the lap)."""
+    return f"線の手前 {-s:.0f} m" if s < 0 else f"{s:.0f} m"
+
+
+def _corner_section(ref, cmp, main, cmp_desc):
+    """Corner-by-corner lines: slowest speed and where the throttle closed (brake input is not logged)."""
+    rows = corner_rows(ref, cmp)
+    if not rows:
+        return []
+    has_off = any(r["off_m"] is not None for r in rows)
+    out = ["", f"## コーナー別（周 {main['no']} 基準／比較: {cmp_desc}）",
+           "コーナー番号は、速度が下がりきった点に走った順で自動で付けた番号です（公式の番号ではありません）。"
+           "距離はスタート/フィニッシュ線からの走行距離(m)で、比較周は全長を合わせて伸縮しています。"]
+    if has_off:
+        out.append("ブレーキ操作はデータにありません。「アクセルを閉じた位置」＝スロットル開度が10%未満に下がった点で、"
+                   "減速の始まりを代用しています（その後のブレーキ強さ・タイミングは分かりません）。"
+                   "比較の「差」は 比較−基準 で、閉じた位置の差が＋なら比較周のほうが遅く（コーナーに近づいてから）閉じています。")
+        head = "コーナー | 距離 | 最低速 | アクセルを閉じた位置 | 閉じてから最低速まで"
+    else:
+        out.append("このログにはスロットルの列がないため、アクセルを閉じた位置は分かりません（最低速のみ）。")
+        head = "コーナー | 距離 | 最低速"
+    if cmp is not None:
+        head += " | 比較の最低速(差) | " + ("比較の閉じた位置(差) | 比較の閉じてから最低速まで" if has_off else "")
+    out.append(head.rstrip(" |"))
+    for r in rows:
+        cells = [f"{r['n']}", f"{r['s']:.0f} m", f"{r['vmin']:.0f} km/h"]
+        if has_off:
+            cells += [_pos(r["off_s"]) if r["off_s"] is not None else "-",
+                      f"{r['off_m']:.0f} m" if r["off_m"] is not None else "-"]
+        if cmp is not None:
+            if "cmp_vmin" in r:
+                cells.append(f"{r['cmp_vmin']:.0f} km/h ({r['cmp_vmin'] - r['vmin']:+.0f})")
+                if has_off:
+                    if r.get("cmp_off_s") is not None and r["off_s"] is not None:
+                        d = r["cmp_off_s"] - r["off_s"]
+                        cells += [f"{_pos(r['cmp_off_s'])} ({d:+.0f} m)", f"{r['cmp_off_m']:.0f} m"]
+                    else:
+                        cells += ["-", "-"]
+            else:
+                cells += ["-"] * (3 if has_off else 1)
+        out.append(" | ".join(cells))
+    tops = sector_top_speeds(ref, find_corners(ref))
+    if tops:
+        out.append("")
+        n = len(rows)
+        names = [f"コーナー{k}→{k + 1}" for k in range(1, len(tops))] + [f"コーナー{n}→1（線をまたぐ）"]
+        out.append("セクター最高速（コーナーとコーナーの間）: " +
+                   ", ".join(f"{nm} {v:.0f} km/h（{ref['s'][i]:.0f} m 付近）" for nm, (i, v) in zip(names, tops)))
+    return out
+
+
+def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
     """The same shape every time, meant to be pasted into a chat with an AI coach."""
     best = best_lap(laps)
     ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
@@ -108,8 +161,11 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc):
         gap = f"+{l['time'] - best['time']:.3f}" if best and l["valid"] else "-"
         out.append(f"{l['no']} | {fmt_time(l['time'])} | {gap} | {g.speed.max():.1f} | {g.speed.min():.1f} | "
                    f"{'○' if l['valid'] else '×(除外)'}")
+    if ref is not None and main is not None:
+        out += _corner_section(ref, cmp, main, cmp_desc)
     out.append("")
-    out.append("上のデータを見て、走りの改善点を3つ、優先度順に教えてください。")
+    out.append("上のデータを見て、走りの改善点を3つ、優先度順に教えてください。"
+               "ブレーキの位置はデータにないので、アクセルを閉じた位置と最低速から判断し、推測の部分はそう書いてください。")
     return "\n".join(out)
 
 
@@ -160,10 +216,13 @@ def analyze(csv_text, options_json):
             p = Path(d) / "r.pdf"
             build_report(df, laps, p, title, lang, compare_no, origin, **kw)
             pdf_b64 = base64.b64encode(p.read_bytes()).decode()
+    ref = cmp = None
+    if main is not None:
+        _, ref, _, cmp, _ = pick_channels(TEXT[lang], df, laps, compare_no, origin, **kw)
     return json.dumps({
         "pages": [base64.b64encode(b).decode() for b in pages],
         "image_format": fmt,
         "pdf": pdf_b64,
-        "text": summary_text(df, laps, vehicle, rider, main, cmp_desc),
+        "text": summary_text(df, laps, vehicle, rider, main, cmp_desc, ref, cmp),
         "main_no": main["no"] if main else None,
     })

@@ -31,6 +31,32 @@ def test_corners_and_sector_tops():
     assert max(v for _, v in tops) > 139
 
 
+def test_corner_rows_find_where_the_throttle_closed():
+    from ride_report.report import corner_rows
+
+    ch = _lap([(0, 120), (150, 140), (300, 70), (500, 140), (800, 90), (1000, 138), (1200, 110)])
+    # throttle open except from 200 m to 300 m and from 700 m to 800 m
+    ch["throttle"] = np.where(((ch["s"] > 200) & (ch["s"] < 300)) | ((ch["s"] > 700) & (ch["s"] < 800)), 0.0, 100.0)
+    rows = corner_rows(ch)
+    assert [r["n"] for r in rows] == [1, 2]
+    assert abs(rows[0]["off_s"] - 200) < 3 and abs(rows[0]["off_m"] - 100) < 5
+    assert abs(rows[1]["off_s"] - 700) < 3
+    late = {**ch, "throttle": np.where(((ch["s"] > 230) & (ch["s"] < 300)) | ((ch["s"] > 700) & (ch["s"] < 800)),
+                                       0.0, 100.0)}
+    r2 = corner_rows(ch, late)
+    assert 25 < r2[0]["cmp_off_s"] - r2[0]["off_s"] < 35  # the comparison closes the throttle about 30 m later
+
+
+def test_throttle_closed_before_the_line_counts_for_the_first_corner():
+    from ride_report.report import corner_rows
+
+    ch = _lap([(0, 135), (100, 70), (400, 140), (1200, 135)])
+    ch["throttle"] = np.where(ch["s"] > 1150, 0.0, 100.0)  # closed 50 m before the line, corner 100 m after it
+    rows = corner_rows(ch)
+    assert rows[0]["n"] == 1 and abs(rows[0]["off_s"] + 50) < 3  # negative = before the line
+    assert abs(rows[0]["off_m"] - (rows[0]["s"] + 50)) < 1  # 50 m before the line plus the corner's distance
+
+
 def test_no_corners_no_callouts():
     ch = _lap([(0, 100), (1200, 100)])
     assert find_corners(ch) == []

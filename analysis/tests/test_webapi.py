@@ -38,6 +38,14 @@ def test_four_png_pages_and_text():
     assert "κ" in r["text"] and "0.48" in r["text"] and "周回表" in r["text"]
 
 
+def test_text_lists_corners_and_says_brake_is_not_logged():
+    t = run()["text"]
+    assert "## コーナー別" in t and "アクセルを閉じた位置" in t
+    assert "ブレーキ操作はデータにありません" in t and "セクター最高速" in t
+    assert "比較の最低速" in t
+    assert "比較の最低速" not in run(compare={"kind": "none"})["text"]
+
+
 def test_svg_pages_for_the_phone():
     r = run(image_format="svg")
     assert r["image_format"] == "svg" and len(r["pages"]) == 4
