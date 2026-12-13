@@ -29,6 +29,14 @@ def radius_factor(lat_g, kappa):
     return 1.0 - kappa * (1.0 - np.cos(theta))
 
 
+def estimate_gear(rpm, speed_kmh, lat_g, vehicle, rider=None):
+    """Nearest gear (1-based) for each sample: rpm/speed corrected for the lean, compared with K[gear] on a log scale."""
+    k = np.asarray(vehicle["rpm_per_kmh"], dtype=float)
+    ratio = np.asarray(rpm, dtype=float) / np.maximum(np.asarray(speed_kmh, dtype=float), 1.0)
+    ratio = ratio * radius_factor(lat_g, resolve_kappa(vehicle, rider))
+    return np.argmin(np.abs(np.log(np.maximum(ratio, 1e-3)[:, None] / k[None, :])), axis=1) + 1
+
+
 def expected_rpm(speed_kmh, lat_g, gear, vehicle, rider=None):
     """Expected rpm for gear (1-based) at speed_kmh with lateral G lat_g."""
     k = float(vehicle["rpm_per_kmh"][gear - 1])

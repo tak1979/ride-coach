@@ -1,4 +1,6 @@
 """Build the PDF report (matplotlib only, no browser needed)."""
+import io
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -26,7 +28,7 @@ TEXT = {
         "gg": "G-G ダイアグラム（ベストラップ）", "lat_axis": "横G [G]（＋左 / −右）", "long_axis": "前後G [G]（＋加速 / −減速）",
         "laptimes": "ラップタイムの推移", "valid": "有効な周", "invalid": "遅い周（除外）", "sec": "ラップタイム [s]",
         "nolaps": "周回を分けられませんでした。--gate でスタート/フィニッシュ地点を指定してください。ログ全体を1本として描きます。",
-        "whole": "ログ全体", "g_note": "G は GPS の位置と速度から計算した推定値です（約0.5秒の平滑化、実際より小さめに出ます）",
+        "whole": "ログ全体", "teacher": "教師", "g_note": "G は GPS の位置と速度から計算した推定値です（約0.5秒の平滑化、実際より小さめに出ます）",
     },
     "en": {
         "summary": "Ride summary", "source": "Log", "laps": "Laps (valid/total)", "best": "Best lap",
@@ -39,7 +41,7 @@ TEXT = {
         "gg": "G-G diagram (best lap)", "lat_axis": "Lateral G (+left / -right)", "long_axis": "Longitudinal G (+accel / -brake)",
         "laptimes": "Lap times", "valid": "Valid", "invalid": "Slow (excluded)", "sec": "Lap time [s]",
         "nolaps": "Could not split into laps. Give the start/finish point with --gate. The whole log is drawn as one run.",
-        "whole": "Whole log", "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
+        "whole": "Whole log", "teacher": "Teacher", "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
     },
 }
 
@@ -210,29 +212,68 @@ def _page_gg_laptimes(pdf, T, ch, laps):
     plt.close(fig)
 
 
-def build_report(df, laps, out_path, title, lang="ja", compare_no=None, origin=None):
+class PngSink:
+    """Stands in for PdfPages: keeps every page as PNG bytes (used by the browser version)."""
+
+    def __init__(self, dpi=110):
+        self.dpi = dpi
+        self.pages = []
+
+    def savefig(self, fig):
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=self.dpi)
+        self.pages.append(buf.getvalue())
+
+
+def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False):
+    """Write the pages to `pdf` (PdfPages or PngSink).
+
+    main_no    : lap number to treat as the main lap (default: the best lap)
+    teacher    : dict(df=, lap=, label=) -> compare the main lap with this lap of another log
+    no_compare : draw no comparison lap
+    """
     T = TEXT[lang]
     best = best_lap(laps)
-    with PdfPages(out_path) as pdf:
-        _page_summary(pdf, T, df, laps, best, title)
-        if best is None:
-            ch = lap_channels(df, 0, len(df) - 1, origin)
-            fig = plt.figure(figsize=A4_LANDSCAPE)
-            fig.text(0.05, 0.5, T["nolaps"], fontsize=12, wrap=True)
-            pdf.savefig(fig)
-            plt.close(fig)
-            _page_map(pdf, T, ch, T["whole"])
-            _page_speed(pdf, T, ch, T["whole"])
-            _page_gg_laptimes(pdf, T, ch, [])
-            return
-        o = origin if origin is not None else (df.lat.values[best["i0"]], df.lon.values[best["i0"]])
-        ref = lap_channels(df, best["i0"], best["i1"], o)
-        ref_label = f"{T['lap']} {best['no']} ({fmt_time(best['time'])})"
-        cmp_lap = compare_lap(laps, best, compare_no)
-        _page_map(pdf, T, ref, ref_label)
+    _page_summary(pdf, T, df, laps, best, title)
+    if best is None:
+        ch = lap_channels(df, 0, len(df) - 1, origin)
+        fig = plt.figure(figsize=A4_LANDSCAPE)
+        fig.text(0.05, 0.5, T["nolaps"], fontsize=12, wrap=True)
+        pdf.savefig(fig)
+        plt.close(fig)
+        _page_map(pdf, T, ch, T["whole"])
+        _page_speed(pdf, T, ch, T["whole"])
+        _page_gg_laptimes(pdf, T, ch, [])
+        return
+    main = best
+    if main_no is not None:
+        main = next((l for l in laps if l["no"] == main_no), None)
+        if main is None:
+            raise ValueError(f"main lap {main_no}: no such lap (laps: {', '.join(str(l['no']) for l in laps)})")
+    o = origin if origin is not None else (df.lat.values[main["i0"]], df.lon.values[main["i0"]])
+    ref = lap_channels(df, main["i0"], main["i1"], o)
+    ref_label = f"{T['lap']} {main['no']} ({fmt_time(main['time'])})"
+    _page_map(pdf, T, ref, ref_label)
+    cmp = cmp_label = None
+    if teacher is not None:
+        tl = teacher["lap"]
+        cmp = lap_channels(teacher["df"], tl["i0"], tl["i1"], o)
+        cmp_label = f"{T['teacher']} {teacher['label']} ({fmt_time(tl['time'])})"
+    elif not no_compare:
+        cmp_lap = compare_lap(laps, main, compare_no)
         if cmp_lap is not None:
             cmp = lap_channels(df, cmp_lap["i0"], cmp_lap["i1"], o)
-            _page_speed(pdf, T, ref, ref_label, cmp, f"{T['lap']} {cmp_lap['no']} ({fmt_time(cmp_lap['time'])})")
-        else:
-            _page_speed(pdf, T, ref, ref_label)
-        _page_gg_laptimes(pdf, T, ref, laps)
+            cmp_label = f"{T['lap']} {cmp_lap['no']} ({fmt_time(cmp_lap['time'])})"
+    _page_speed(pdf, T, ref, ref_label, cmp, cmp_label)
+    _page_gg_laptimes(pdf, T, ref, laps)
+
+
+def build_report(df, laps, out_path, title, lang="ja", compare_no=None, origin=None, **kw):
+    with PdfPages(out_path) as pdf:
+        _build(pdf, df, laps, title, lang, compare_no, origin, **kw)
+
+
+def render_pngs(df, laps, title, lang="ja", compare_no=None, origin=None, dpi=110, **kw):
+    sink = PngSink(dpi)
+    _build(sink, df, laps, title, lang, compare_no, origin, **kw)
+    return sink.pages

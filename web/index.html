@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ride-coach 走行解析</title>
+<meta name="theme-color" content="#101820">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg:#101820; --card:#1a2530; --line:#2c3a48; --text:#e8eef4; --dim:#93a4b5; --acc:#3b9ae1; --warn:#f0a030; --bad:#e85d5d; --ok:#4cc38a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  header { padding:14px 16px 6px; }
+  h1 { margin:0; font-size:1.25rem; }
+  h2 { margin:0 0 8px; font-size:1.05rem; }
+  main { padding:0 12px 60px; max-width:900px; margin:0 auto; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:12px 0; }
+  .dim { color:var(--dim); font-size:.85rem; }
+  button, select, input[type=text] { font:inherit; color:var(--text); background:#223142; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  button { min-height:44px; cursor:pointer; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#06121c; font-weight:700; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; }
+  select { width:100%; min-height:44px; }
+  label { display:block; margin:10px 0 4px; font-size:.9rem; color:var(--dim); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .row > * { flex:0 0 auto; }
+  .banner { padding:10px 12px; border-radius:8px; margin:8px 0; font-size:.9rem; }
+  .banner.warn { background:#3a2c10; border:1px solid var(--warn); }
+  .banner.ok { background:#12301f; border:1px solid var(--ok); }
+  .banner.err { background:#3a1616; border:1px solid var(--bad); }
+  ul.runs { list-style:none; margin:0; padding:0; }
+  ul.runs li { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; display:flex; gap:8px; align-items:center; }
+  ul.runs li.sel { border-color:var(--acc); background:#1d3145; }
+  ul.runs li .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  ul.runs button { min-height:40px; padding:6px 10px; }
+  .pages { display:flex; flex-direction:column; gap:12px; overflow-x:auto; }
+  .pages img { width:100%; min-width:760px; border-radius:6px; background:#fff; }
+  textarea { width:100%; min-height:220px; font:13px/1.45 ui-monospace, Menlo, monospace; color:var(--text); background:#0c141b; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  #viewer { position:fixed; inset:0; background:#000e; overflow:auto; display:none; z-index:10; touch-action:pan-x pan-y pinch-zoom; }
+  #viewer img { width:200vw; max-width:none; display:block; background:#fff; }
+  #viewer button { position:fixed; top:8px; right:8px; z-index:11; }
+  progress { width:100%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ride-coach 走行解析</h1>
+  <div class="dim">データはこの端末のブラウザの中だけで処理します。外には送りません。</div>
+</header>
+<main>
+  <div id="persistBanner"></div>
+  <div id="backupBanner"></div>
+
+  <section id="engineBox">
+    <div id="engineMsg" class="dim">解析エンジンを準備しています（初回は数十秒かかります）…</div>
+    <progress id="engineBar" max="100" value="5"></progress>
+  </section>
+
+  <section>
+    <h2>1. 走行を選ぶ</h2>
+    <div class="row">
+      <label class="dim" style="margin:0">Drogger の CSV（*_dlogLap.dat.csv）
+        <input id="fileInput" type="file" accept=".csv,text/csv,text/plain" multiple style="display:block;margin-top:6px;color:var(--text)">
+      </label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="sampleBtn">サンプル（架空ログ）を追加</button>
+    </div>
+    <ul id="runList" class="runs"></ul>
+    <div class="dim">☆ を付けた走行が「教師データ」です（1本だけ）。</div>
+  </section>
+
+  <section id="settingsBox" hidden>
+    <h2>2. 解析の設定</h2>
+    <label for="vehicleSel">車種</label>
+    <select id="vehicleSel"></select>
+    <label for="riderSel">ライダー（κ を上書き）</label>
+    <select id="riderSel"></select>
+    <div id="kappaNote" class="dim"></div>
+    <label for="mainSel">どの周を見るか</label>
+    <select id="mainSel"></select>
+    <label for="cmpSel">比較先</label>
+    <select id="cmpSel"></select>
+    <div class="row" style="margin-top:14px">
+      <button id="runBtn" class="primary" disabled>解析する</button>
+    </div>
+    <div id="runMsg" class="dim"></div>
+  </section>
+
+  <section id="resultBox" hidden>
+    <h2>3. 結果</h2>
+    <div class="row" style="margin-bottom:8px">
+      <button id="pdfBtn">PDF を保存</button>
+    </div>
+    <div id="pages" class="pages"></div>
+    <div class="dim">画像をタップすると大きく見られます。</div>
+  </section>
+
+  <section id="textBox" hidden>
+    <h2>4. ChatGPT に貼る用のテキスト</h2>
+    <div class="row" style="margin-bottom:8px"><button id="copyBtn" class="primary">コピー</button><span id="copyMsg" class="dim"></span></div>
+    <textarea id="summaryText" readonly></textarea>
+  </section>
+
+  <section>
+    <h2>バックアップ</h2>
+    <div class="dim">走行データはこの端末のブラウザにだけ保存されています。ブラウザのデータを消す・端末を替えると失われるので、ときどき書き出してください。</div>
+    <div class="row" style="margin-top:8px">
+      <button id="exportBtn">バックアップを書き出す</button>
+      <label class="dim" style="margin:0">読み込む
+        <input id="importInput" type="file" accept=".json,application/json" style="display:block;margin-top:6px;color:var(--text)">
+      </label>
+    </div>
+    <div id="backupMsg" class="dim"></div>
+  </section>
+</main>
+<div id="viewer"><button id="viewerClose">閉じる</button><img alt=""></div>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
+<script src="app.js"></script>
+</body>
+</html>

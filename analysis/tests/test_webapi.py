@@ -1,0 +1,93 @@
+import base64
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from ride_report import webapi  # noqa: E402
+from ride_report.gearing import estimate_gear, load_json  # noqa: E402
+
+REPO = ROOT.parent
+SAMPLE = (ROOT / "sample" / "sample_ride.csv").read_text(encoding="utf-8")
+VEHICLE = load_json(REPO / "vehicles" / "yz250f_2020.json")
+PNG = b"\x89PNG"
+
+
+def run(**over):
+    o = {"lang": "en", "vehicle": VEHICLE, "rider": None}
+    o.update(over)
+    return json.loads(webapi.analyze(SAMPLE, json.dumps(o)))
+
+
+def test_inspect_lists_laps():
+    info = json.loads(webapi.inspect(SAMPLE))
+    assert info["best_no"] and len(info["laps"]) >= 5
+    assert info["preset"] == "generic" and not info["has_rpm"]
+
+
+def test_four_png_pages_and_text():
+    r = run()
+    assert len(r["pages"]) == 4
+    assert all(base64.b64decode(p)[:4] == PNG for p in r["pages"])
+    assert r["pdf"] is None
+    assert "κ" in r["text"] and "0.48" in r["text"] and "周回表" in r["text"]
+
+
+def test_pdf_on_request():
+    r = run(pdf=True)
+    assert base64.b64decode(r["pdf"])[:4] == b"%PDF"
+
+
+def test_rider_kappa_shows_in_text():
+    r = run(rider={"name": "neil", "lean_kappa": 0.32})
+    assert "0.32" in r["text"] and "neil" in r["text"]
+
+
+def test_main_lap_and_compare_choices():
+    laps = json.loads(webapi.inspect(SAMPLE))["laps"]
+    a, b = laps[1]["no"], laps[2]["no"]
+    r = run(main_no=a, compare={"kind": "lap", "no": b})
+    assert r["main_no"] == a and f"周 {b}" in r["text"]
+    assert len(run(compare={"kind": "none"})["pages"]) == 4
+    with pytest.raises(ValueError):
+        run(main_no=999)
+
+
+def test_teacher_comparison():
+    r = run(compare={"kind": "teacher"}, teacher={"csv": SAMPLE, "label": "T"})
+    assert len(r["pages"]) == 4 and "教師データ T" in r["text"]
+
+
+def drogger_csv():
+    rows = ["RunTime,Latitude,Longitude,Speed,Rpm,ThrottolePos,Lap"]
+    th = np.linspace(0, 2 * np.pi * 3, 600)
+    for i, a in enumerate(th):
+        lap = -1 if i < 20 else int((a - th[20]) // (2 * np.pi))
+        rows.append(f"{i * 0.1:.1f},{35 + 0.001 * np.sin(a):.7f},{139 + 0.001 * np.cos(a):.7f},"
+                    f"{60 + 20 * np.sin(2 * a):.1f},{9000 + 1500 * np.sin(2 * a):.0f},{140 if i % 7 == 0 else 50},{lap}")
+    return "\n".join(rows)
+
+
+def test_drogger_cleaning_and_rpm_summary():
+    csv = drogger_csv()
+    info = json.loads(webapi.inspect(csv))
+    assert info["preset"] == "drogger" and info["has_rpm"]
+    r = json.loads(webapi.analyze(csv, json.dumps({"lang": "en", "vehicle": VEHICLE})))
+    assert "最高回転" in r["text"] and "推定ギア" in r["text"]
+    df, laps, _ = webapi._load(csv)
+    assert df.throttle.max() == 100 and df.lap.min() >= 0  # clipped; Lap = -1 rows removed
+
+
+def test_estimate_gear_lean_correction():
+    # Upright 4th gear, and the same wheel speed leaning: rpm is higher but the gear stays 4th.
+    up = estimate_gear([126 * 100], [100], [0.0], VEHICLE)
+    assert up[0] == 4
+    lean = estimate_gear([126 * 100 / (1 - 0.48 * (1 - np.cos(np.arctan(1.0))))], [100], [1.0], VEHICLE)
+    assert lean[0] == 4
+    # The same rpm without the lean correction (upright) reads as the lower gear (higher K).
+    assert estimate_gear([126 * 100 / (1 - 0.48 * (1 - np.cos(np.arctan(1.0))))], [100], [0.0], VEHICLE)[0] == 3

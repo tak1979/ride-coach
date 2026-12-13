@@ -1,0 +1,388 @@
+"use strict";
+// ride-coach web page. Python (analysis/ride_report) runs in the browser through Pyodide.
+// Runs are kept in IndexedDB on this device only; nothing is uploaded.
+
+const $ = (id) => document.getElementById(id);
+const tick = () => new Promise((r) => setTimeout(r, 30));
+
+// ---------- IndexedDB ----------
+const DB_NAME = "ride-coach";
+let dbp = null;
+function db() {
+  if (!dbp) {
+    dbp = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore("runs", { keyPath: "id", autoIncrement: true });
+        req.result.createObjectStore("meta", { keyPath: "key" });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return dbp;
+}
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(store, mode);
+    const out = fn(t.objectStore(store));
+    t.oncomplete = () => resolve(out && "result" in out ? out.result : undefined);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+const allRuns = () => tx("runs", "readonly", (s) => s.getAll());
+const putRun = (r) => tx("runs", "readwrite", (s) => s.put(r));
+const delRun = (id) => tx("runs", "readwrite", (s) => s.delete(id));
+async function getMeta(key, dflt = null) {
+  const r = await tx("meta", "readonly", (s) => s.get(key));
+  return r ? r.value : dflt;
+}
+const setMeta = (key, value) => tx("meta", "readwrite", (s) => s.put({ key, value }));
+// "changedAt" moves on every change; the banner shows while it is newer than the last export.
+const touch = () => setMeta("changedAt", Date.now());
+
+// ---------- state ----------
+const S = { runs: [], teacherId: null, selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null };
+
+async function fetchJson(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
+const vehicleData = async (id) => (S.vehCache[id] ||= await fetchJson(`vehicles/${id}.json`));
+const riderData = async (id) => (S.ridCache[id] ||= await fetchJson(`riders/${id}.json`));
+
+// ---------- engine (Pyodide) ----------
+function engineMsg(text, pct) {
+  $("engineMsg").textContent = text;
+  if (pct != null) $("engineBar").value = pct;
+}
+async function initEngine() {
+  try {
+    engineMsg("Python を読み込んでいます…", 10);
+    const py = await loadPyodide();
+    engineMsg("numpy / pandas / matplotlib を読み込んでいます…", 30);
+    await py.loadPackage(["numpy", "pandas", "matplotlib"]);
+    engineMsg("解析プログラムを読み込んでいます…", 75);
+    const files = await fetchJson("pyfiles.json");
+    py.FS.mkdirTree("/home/pyodide/ride_report");
+    for (const f of files) {
+      py.FS.writeFile(`/home/pyodide/ride_report/${f}`, new Uint8Array(await (await fetch(`ride_report/${f}`)).arrayBuffer()));
+    }
+    engineMsg("日本語フォントを読み込んでいます…", 85);
+    py.FS.mkdirTree("/home/pyodide/fonts");
+    const fonts = ["MPLUS1p-Regular.ttf", "MPLUS1p-Bold.ttf"];
+    for (const f of fonts) {
+      py.FS.writeFile(`/home/pyodide/fonts/${f}`, new Uint8Array(await (await fetch(`fonts/${f}`)).arrayBuffer()));
+    }
+    py.runPython("import sys, json\nsys.path.insert(0, '/home/pyodide')\nfrom ride_report import webapi");
+    py.globals.set("_fonts", JSON.stringify(fonts.map((f) => `/home/pyodide/fonts/${f}`)));
+    const name = py.runPython("webapi.setup_fonts(_fonts)");
+    S.py = py;
+    S.ready = true;
+    S.fontName = name;
+    engineMsg(`準備できました（フォント: ${name || "なし"}）`, 100);
+    $("engineBox").style.display = "none";
+    if (S.selId) await selectRun(S.selId);
+  } catch (e) {
+    engineMsg("解析エンジンの読み込みに失敗しました: " + e.message + "（通信を確認して再読み込みしてください）", 0);
+    $("engineBox").classList.add("banner", "err");
+  }
+}
+function py(fn, ...args) {
+  args.forEach((a, i) => S.py.globals.set(`_a${i}`, a));
+  return JSON.parse(S.py.runPython(`${fn}(${args.map((_, i) => `_a${i}`).join(", ")})`));
+}
+
+// ---------- banners ----------
+async function persistStatus() {
+  const box = $("persistBanner");
+  if (!navigator.storage || !navigator.storage.persisted) { box.innerHTML = ""; return; }
+  const ok = await navigator.storage.persisted();
+  box.innerHTML = ok ? "" : '<div class="banner warn">この端末が保存を「消えにくい形」にしていません。ホーム画面に追加して使うか、バックアップをこまめに書き出してください。</div>';
+}
+async function askPersist() {
+  if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (e) { /* ignore */ } }
+  await persistStatus();
+}
+async function backupStatus() {
+  const changed = await getMeta("changedAt", 0);
+  const exported = await getMeta("exportedAt", 0);
+  const box = $("backupBanner");
+  if (!S.runs.length) { box.innerHTML = ""; return; }
+  if (changed > exported) {
+    box.innerHTML = '<div class="banner warn">バックアップに書き出していない変更があります。下の「バックアップを書き出す」を押してください。</div>';
+  } else {
+    box.innerHTML = `<div class="banner ok">最後のバックアップ: ${new Date(exported).toLocaleString("ja-JP")}</div>`;
+  }
+}
+
+// ---------- runs ----------
+async function refreshRuns() {
+  S.runs = (await allRuns()).sort((a, b) => a.addedAt - b.addedAt);
+  S.teacherId = await getMeta("teacherId");
+  if (S.teacherId && !S.runs.some((r) => r.id === S.teacherId)) S.teacherId = null;
+  const ul = $("runList");
+  ul.innerHTML = "";
+  for (const r of S.runs) {
+    const li = document.createElement("li");
+    if (r.id === S.selId) li.className = "sel";
+    li.innerHTML = '<button class="star"></button><span class="name"></span><button class="del danger">削除</button>';
+    li.querySelector(".name").textContent = r.name;
+    const star = li.querySelector(".star");
+    star.textContent = r.id === S.teacherId ? "★" : "☆";
+    star.title = "教師データにする";
+    star.onclick = async (e) => { e.stopPropagation(); await setTeacher(r.id === S.teacherId ? null : r.id); };
+    li.querySelector(".del").onclick = async (e) => {
+      e.stopPropagation();
+      if (!confirm(`「${r.name}」を削除しますか？（バックアップが無いと戻せません）`)) return;
+      await delRun(r.id);
+      if (S.teacherId === r.id) await setMeta("teacherId", null);
+      if (S.selId === r.id) S.selId = null;
+      await touch();
+      await refreshRuns();
+    };
+    li.onclick = () => selectRun(r.id);
+    ul.appendChild(li);
+  }
+  $("settingsBox").hidden = !S.selId;
+  await backupStatus();
+}
+async function setTeacher(id) {
+  await setMeta("teacherId", id);
+  await touch();
+  await refreshRuns();
+  if (S.selId) renderCompareOptions();
+}
+async function addRun(name, csv) {
+  if (!csv || csv.split("\n").length < 5) throw new Error("CSV として読めませんでした");
+  const run = { name, addedAt: Date.now(), csv, settings: {} };
+  const id = await tx("runs", "readwrite", (s) => s.add(run));
+  await touch();
+  await askPersist();
+  S.selId = id;
+  await refreshRuns();
+  await selectRun(id);
+}
+async function handleFiles(files) {
+  for (const f of files) {
+    try { await addRun(f.name, await f.text()); } catch (e) { alert(`${f.name}: ${e.message}`); }
+  }
+}
+
+// ---------- settings ----------
+const cur = () => S.runs.find((r) => r.id === S.selId);
+async function selectRun(id) {
+  S.selId = id;
+  $("settingsBox").hidden = false;
+  $("resultBox").hidden = true;
+  $("textBox").hidden = true;
+  await refreshRunListOnly();
+  const run = cur();
+  if (!run) return;
+  if (!S.vehicles.length) return;
+  const st = run.settings;
+  fillSelect($("vehicleSel"), S.vehicles.map((v) => [v.id, v.name]), st.vehicle || S.vehicles[0].id);
+  await renderRiders(st.rider || "");
+  S.info = null;
+  if (S.ready) {
+    $("runMsg").textContent = "周を調べています…";
+    await tick();
+    try { S.info = py("webapi.inspect", run.csv); } catch (e) { $("runMsg").textContent = "このCSVを読めませんでした: " + e.message; $("runBtn").disabled = true; return; }
+    $("runMsg").textContent = `${S.info.rows} 点 / ${S.info.laps.length} 周${S.info.has_rpm ? " / 回転数あり" : ""}`;
+  } else {
+    $("runMsg").textContent = "解析エンジンの準備が終わるまでお待ちください…";
+  }
+  renderLapOptions();
+  renderCompareOptions();
+  $("runBtn").disabled = !S.ready || !S.info;
+  await updateKappaNote();
+}
+async function refreshRunListOnly() {
+  document.querySelectorAll("#runList li").forEach((li, i) => li.classList.toggle("sel", S.runs[i] && S.runs[i].id === S.selId));
+}
+function fillSelect(sel, items, value) {
+  sel.innerHTML = "";
+  for (const [v, t] of items) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
+  if ([...sel.options].some((o) => o.value === String(value))) sel.value = String(value);
+}
+async function renderRiders(value) {
+  const veh = $("vehicleSel").value;
+  const items = [["", "設定なし（車種の初期値を使う）"]];
+  for (const r of S.riders) if (!r.vehicle || r.vehicle === veh) items.push([r.id, r.name]);
+  fillSelect($("riderSel"), items, value);
+}
+function renderLapOptions() {
+  const run = cur();
+  const laps = S.info ? S.info.laps : [];
+  const items = [["", `ファステスト${S.info && S.info.best_no != null ? `（周 ${S.info.best_no}）` : ""}`]];
+  for (const l of laps) items.push([String(l.no), `周 ${l.no}　${l.text}${l.valid ? "" : "（除外される遅い周）"}`]);
+  fillSelect($("mainSel"), items, run.settings.mainNo ?? "");
+}
+function renderCompareOptions() {
+  const run = cur();
+  if (!run) return;
+  const laps = S.info ? S.info.laps : [];
+  const items = [["auto", "同じ走行の2番目に速い周"]];
+  for (const l of laps) items.push([`lap:${l.no}`, `同じ走行の 周 ${l.no}　${l.text}`]);
+  const t = S.runs.find((r) => r.id === S.teacherId);
+  if (t && t.id !== run.id) items.push(["teacher", `教師データ ★ ${t.name}（そのベストラップ）`]);
+  items.push(["none", "比較しない"]);
+  const c = run.settings.compare;
+  fillSelect($("cmpSel"), items, c ? (c.kind === "lap" ? `lap:${c.no}` : c.kind) : "auto");
+}
+async function updateKappaNote() {
+  const veh = $("vehicleSel").value;
+  if (!veh) return;
+  const v = await vehicleData(veh);
+  const rid = $("riderSel").value;
+  const r = rid ? await riderData(rid) : null;
+  const k = r && r.lean_kappa != null ? r.lean_kappa : v.lean_kappa;
+  $("kappaNote").textContent = `κ = ${k}（${r && r.lean_kappa != null ? "ライダー設定" : "車種の初期値"}）`;
+}
+async function saveSettings() {
+  const run = cur();
+  if (!run) return;
+  const cv = $("cmpSel").value;
+  run.settings = {
+    vehicle: $("vehicleSel").value,
+    rider: $("riderSel").value,
+    mainNo: $("mainSel").value === "" ? null : Number($("mainSel").value),
+    compare: cv.startsWith("lap:") ? { kind: "lap", no: Number(cv.slice(4)) } : { kind: cv },
+  };
+  await putRun(run);
+  await touch();
+  await backupStatus();
+  await updateKappaNote();
+}
+
+// ---------- analysis ----------
+async function runAnalysis(withPdf) {
+  const run = cur();
+  if (!run || !S.ready) return;
+  await saveSettings();
+  const st = run.settings;
+  const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: st.mainNo, compare: st.compare, pdf: !!withPdf };
+  if (st.compare.kind === "teacher") {
+    const t = S.runs.find((r) => r.id === S.teacherId);
+    if (!t) { alert("教師データが選ばれていません"); return; }
+    opts.teacher = { csv: t.csv, label: t.name.replace(/\.[^.]+$/, "") };
+  }
+  $("runBtn").disabled = true;
+  $("runMsg").textContent = "解析しています…（数秒〜十数秒）";
+  await tick();
+  try {
+    S.py.globals.set("_opts", JSON.stringify(opts));
+    S.py.globals.set("_csv", run.csv);
+    const res = JSON.parse(S.py.runPython("webapi.analyze(_csv, _opts)"));
+    S.last = res;
+    showResult(res);
+    $("runMsg").textContent = "できました";
+    if (withPdf && res.pdf) downloadBlob(b64ToBlob(res.pdf, "application/pdf"), `${run.name.replace(/\.[^.]+$/, "")}_report.pdf`);
+  } catch (e) {
+    $("runMsg").textContent = "解析に失敗しました: " + String(e.message).split("\n").filter(Boolean).slice(-1)[0];
+  } finally {
+    $("runBtn").disabled = false;
+  }
+}
+function showResult(res) {
+  const box = $("pages");
+  box.innerHTML = "";
+  res.pages.forEach((b64, i) => {
+    const img = document.createElement("img");
+    img.src = "data:image/png;base64," + b64;
+    img.alt = `レポート ${i + 1} ページ`;
+    img.onclick = () => openViewer(img.src);
+    box.appendChild(img);
+  });
+  $("resultBox").hidden = false;
+  $("summaryText").value = res.text;
+  $("textBox").hidden = false;
+  $("resultBox").scrollIntoView({ behavior: "smooth" });
+}
+function openViewer(src) { $("viewer").style.display = "block"; $("viewer").querySelector("img").src = src; }
+
+// ---------- files / backup ----------
+function b64ToBlob(b64, type) {
+  const bin = atob(b64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type });
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+async function exportBackup() {
+  const data = { format: "ride-coach-backup", version: 1, exportedAt: new Date().toISOString(), teacher: S.teacherId, runs: S.runs };
+  downloadBlob(new Blob([JSON.stringify(data)], { type: "application/json" }), `ride-coach-backup-${new Date().toISOString().slice(0, 10)}.json`);
+  await setMeta("exportedAt", Date.now());
+  $("backupMsg").textContent = `${S.runs.length} 件を書き出しました`;
+  await backupStatus();
+}
+async function importBackup(file) {
+  try {
+    const data = JSON.parse(await file.text());
+    if (data.format !== "ride-coach-backup" || !Array.isArray(data.runs)) throw new Error("ride-coach のバックアップではありません");
+    const have = new Set(S.runs.map((r) => `${r.name}|${r.addedAt}`));
+    let added = 0, teacherNew = null;
+    for (const r of data.runs) {
+      if (have.has(`${r.name}|${r.addedAt}`)) continue;
+      const { id, ...rest } = r;
+      const newId = await tx("runs", "readwrite", (s) => s.add(rest));
+      if (id === data.teacher) teacherNew = newId;
+      added++;
+    }
+    if (teacherNew && !S.teacherId) await setMeta("teacherId", teacherNew);
+    await touch();
+    await refreshRuns();
+    $("backupMsg").textContent = `${added} 件を読み込みました（同じ走行は重ねません）`;
+  } catch (e) { $("backupMsg").textContent = "読み込めませんでした: " + e.message; }
+}
+
+// ---------- shared file (Android "share" -> this app) ----------
+async function takeShared() {
+  if (!location.search.includes("shared=1")) return;
+  history.replaceState(null, "", location.pathname);
+  try {
+    const cache = await caches.open("ride-coach-shared");
+    const res = await cache.match("incoming");
+    if (res) {
+      const name = decodeURIComponent(res.headers.get("X-File-Name") || "shared.csv");
+      const text = await res.text();
+      await cache.delete("incoming");
+      await addRun(name, text);
+    }
+  } catch (e) { alert("共有されたファイルを開けませんでした: " + e.message); }
+}
+
+// ---------- start ----------
+async function boot() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  try {
+    S.vehicles = await fetchJson("vehicles/index.json");
+    S.riders = await fetchJson("riders/index.json");
+  } catch (e) { $("engineMsg").textContent = "車種の一覧を読めませんでした: " + e.message; }
+  await refreshRuns();
+  await persistStatus();
+  $("fileInput").onchange = async (e) => { await handleFiles([...e.target.files]); e.target.value = ""; };
+  $("sampleBtn").onclick = async () => { const t = await (await fetch("sample/sample_ride.csv")).text(); await addRun("sample_ride.csv（架空ログ）", t); };
+  $("vehicleSel").onchange = async () => { await renderRiders(""); await saveSettings(); };
+  for (const id of ["riderSel", "mainSel", "cmpSel"]) $(id).onchange = saveSettings;
+  $("runBtn").onclick = () => runAnalysis(false);
+  $("pdfBtn").onclick = () => runAnalysis(true);
+  $("exportBtn").onclick = exportBackup;
+  $("importInput").onchange = async (e) => { if (e.target.files[0]) await importBackup(e.target.files[0]); e.target.value = ""; };
+  $("copyBtn").onclick = async () => {
+    const ta = $("summaryText");
+    try { await navigator.clipboard.writeText(ta.value); $("copyMsg").textContent = "コピーしました"; }
+    catch (e) { ta.select(); $("copyMsg").textContent = "選択しました。長押しでコピーしてください"; }
+  };
+  $("viewerClose").onclick = () => { $("viewer").style.display = "none"; };
+  initEngine();
+  await takeShared();
+  if (!S.selId && S.runs.length) await selectRun(S.runs[S.runs.length - 1].id);
+}
+boot();

@@ -1,0 +1,34 @@
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+REPO = ROOT.parent
+spec = importlib.util.spec_from_file_location("build_site", REPO / "web" / "build_site.py")
+build_site = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(build_site)
+
+
+def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_site, "fetch_fonts", lambda dest, cache: dest.mkdir(parents=True))  # no network
+    out = build_site.build(tmp_path / "site")
+    for name in ("index.html", "app.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png",
+                 "sample/sample_ride.csv", "ride_report/webapi.py", "vehicles/yz250f_2020.json", "riders/neil.json"):
+        assert (out / name).exists(), name
+    assert (out / "icon-192.png").read_bytes()[:4] == b"\x89PNG"
+    files = json.loads((out / "pyfiles.json").read_text())
+    assert "webapi.py" in files and all((out / "ride_report" / f).exists() for f in files)
+    veh = json.loads((out / "vehicles" / "index.json").read_text(encoding="utf-8"))
+    assert veh[0]["id"] == "yz250f_2020"
+    assert json.loads((out / "riders" / "index.json").read_text(encoding="utf-8"))[0]["vehicle"] == "yz250f_2020"
+    manifest = json.loads((out / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert manifest["share_target"]["method"] == "POST"
+
+
+def test_page_uses_no_other_hosts():
+    """The only external address the page may use is the Pyodide CDN (no analytics, no upload)."""
+    import re
+    text = (REPO / "web" / "index.html").read_text(encoding="utf-8") + (REPO / "web" / "app.js").read_text(encoding="utf-8")
+    hosts = set(re.findall(r"https?://([a-z0-9.-]+)", text))
+    assert hosts <= {"cdn.jsdelivr.net"}, hosts
