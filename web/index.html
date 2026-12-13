@@ -36,10 +36,12 @@
   ul.runs li .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   ul.runs button { min-height:40px; padding:6px 10px; }
   .pages { display:flex; flex-direction:column; gap:12px; }
-  .pages img { width:100%; height:auto; border-radius:6px; background:#fff; }
+  .pages .page { border-radius:6px; background:#fff; overflow:hidden; }
+  .pages .page svg, .pages .page img { width:100%; height:auto; display:block; }
   textarea { width:100%; min-height:220px; font:13px/1.45 ui-monospace, Menlo, monospace; color:var(--text); background:#0c141b; border:1px solid var(--line); border-radius:8px; padding:8px; }
   #viewer { position:fixed; inset:0; background:#000e; overflow:auto; display:none; z-index:10; touch-action:pan-x pan-y pinch-zoom; }
-  #viewer img { width:200vw; max-width:none; display:block; background:#fff; }
+  #viewerBody { width:200vw; background:#fff; }
+  #viewerBody svg, #viewerBody img { width:100%; height:auto; display:block; }
   #viewer button { position:fixed; top:8px; right:8px; z-index:11; }
   progress { width:100%; }
 </style>
@@ -115,9 +117,10 @@
     </div>
     <div id="backupMsg" class="dim"></div>
   </section>
+  <div id="buildInfo" class="dim" style="text-align:center"></div>
 </main>
-<div id="viewer"><button id="viewerClose">閉じる</button><img alt=""></div>
+<div id="viewer"><button id="viewerClose">閉じる</button><div id="viewerBody"></div></div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
-<script src="app.js"></script>
+<script src="app.js?v=__BUILD__"></script>
 </body>
 </html>

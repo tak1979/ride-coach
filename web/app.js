@@ -2,6 +2,8 @@
 // ride-coach web page. Python (analysis/ride_report) runs in the browser through Pyodide.
 // Runs are kept in IndexedDB on this device only; nothing is uploaded.
 
+const BUILD = "__BUILD__"; // replaced by web/build_site.py; added to every URL so phones never mix old and new files
+const v = (url) => `${url}${url.includes("?") ? "&" : "?"}v=${BUILD}`;
 const $ = (id) => document.getElementById(id);
 const tick = () => new Promise((r) => setTimeout(r, 30));
 
@@ -46,7 +48,7 @@ const touch = () => setMeta("changedAt", Date.now());
 // ---------- state ----------
 const S = { runs: [], teacherId: null, selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null };
 
-async function fetchJson(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
+async function fetchJson(url) { const r = await fetch(v(url)); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
 const vehicleData = async (id) => (S.vehCache[id] ||= await fetchJson(`vehicles/${id}.json`));
 const riderData = async (id) => (S.ridCache[id] ||= await fetchJson(`riders/${id}.json`));
 
@@ -65,13 +67,13 @@ async function initEngine() {
     const files = await fetchJson("pyfiles.json");
     py.FS.mkdirTree("/home/pyodide/ride_report");
     for (const f of files) {
-      py.FS.writeFile(`/home/pyodide/ride_report/${f}`, new Uint8Array(await (await fetch(`ride_report/${f}`)).arrayBuffer()));
+      py.FS.writeFile(`/home/pyodide/ride_report/${f}`, new Uint8Array(await (await fetch(v(`ride_report/${f}`))).arrayBuffer()));
     }
     engineMsg("日本語フォントを読み込んでいます…", 85);
     py.FS.mkdirTree("/home/pyodide/fonts");
     const fonts = ["MPLUS1p-Regular.ttf", "MPLUS1p-Bold.ttf"];
     for (const f of fonts) {
-      py.FS.writeFile(`/home/pyodide/fonts/${f}`, new Uint8Array(await (await fetch(`fonts/${f}`)).arrayBuffer()));
+      py.FS.writeFile(`/home/pyodide/fonts/${f}`, new Uint8Array(await (await fetch(v(`fonts/${f}`))).arrayBuffer()));
     }
     py.runPython("import sys, json\nsys.path.insert(0, '/home/pyodide')\nfrom ride_report import webapi");
     py.globals.set("_fonts", JSON.stringify(fonts.map((f) => `/home/pyodide/fonts/${f}`)));
@@ -80,6 +82,7 @@ async function initEngine() {
     S.ready = true;
     S.fontName = name;
     engineMsg(`準備できました（フォント: ${name || "なし"}）`, 100);
+    $("buildInfo").textContent = `版: ${BUILD}`;
     $("engineBox").style.display = "none";
     if (S.selId) await selectRun(S.selId);
   } catch (e) {
@@ -287,26 +290,45 @@ function showResult(res) {
   const box = $("pages");
   box.innerHTML = "";
   res.pages.forEach((b64, i) => {
-    const img = document.createElement("img");
-    img.src = `data:image/${res.image_format === "svg" ? "svg+xml" : "png"};base64,` + b64;
-    img.alt = `レポート ${i + 1} ページ`;
-    img.onclick = () => openViewer(img.src);
-    box.appendChild(img);
+    const page = document.createElement("div");
+    page.className = "page";
+    page.setAttribute("role", "img");
+    page.setAttribute("aria-label", `レポート ${i + 1} ページ`);
+    if (res.image_format === "svg") {
+      // Put the SVG into the page itself (not <img>): text then uses the page's fonts, which an
+      // SVG inside <img> could not do on iPhone. The SVG is made here from the log, not fetched.
+      const doc = new DOMParser().parseFromString(new TextDecoder().decode(b64ToBytes(b64)), "image/svg+xml");
+      const svg = doc.documentElement;
+      svg.removeAttribute("width");
+      svg.removeAttribute("height");
+      page.appendChild(document.importNode(svg, true));
+    } else {
+      const img = document.createElement("img");
+      img.src = "data:image/png;base64," + b64;
+      page.appendChild(img);
+    }
+    page.onclick = () => openViewer(page);
+    box.appendChild(page);
   });
   $("resultBox").hidden = false;
   $("summaryText").value = res.text;
   $("textBox").hidden = false;
   $("resultBox").scrollIntoView({ behavior: "smooth" });
 }
-function openViewer(src) { $("viewer").style.display = "block"; $("viewer").querySelector("img").src = src; }
+function openViewer(page) {
+  const box = $("viewerBody");
+  box.replaceChildren(page.firstChild.cloneNode(true));
+  $("viewer").style.display = "block";
+}
 
 // ---------- files / backup ----------
-function b64ToBlob(b64, type) {
+function b64ToBytes(b64) {
   const bin = atob(b64);
   const u = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-  return new Blob([u], { type });
+  return u;
 }
+const b64ToBlob = (b64, type) => new Blob([b64ToBytes(b64)], { type });
 function downloadBlob(blob, name) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
@@ -360,7 +382,8 @@ async function takeShared() {
 
 // ---------- start ----------
 async function boot() {
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+  $("buildInfo").textContent = `版: ${BUILD}`;
   try {
     S.vehicles = await fetchJson("vehicles/index.json");
     S.riders = await fetchJson("riders/index.json");
@@ -368,7 +391,7 @@ async function boot() {
   await refreshRuns();
   await persistStatus();
   $("fileInput").onchange = async (e) => { await handleFiles([...e.target.files]); e.target.value = ""; };
-  $("sampleBtn").onclick = async () => { const t = await (await fetch("sample/sample_ride.csv")).text(); await addRun("sample_ride.csv（架空ログ）", t); };
+  $("sampleBtn").onclick = async () => { const t = await (await fetch(v("sample/sample_ride.csv"))).text(); await addRun("sample_ride.csv（架空ログ）", t); };
   $("vehicleSel").onchange = async () => { await renderRiders(""); await saveSettings(); };
   for (const id of ["riderSel", "mainSel", "cmpSel"]) $(id).onchange = saveSettings;
   $("runBtn").onclick = () => runAnalysis(false);

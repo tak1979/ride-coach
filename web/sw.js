@@ -1,6 +1,6 @@
 // Offline cache + Web Share Target receiver. Nothing is sent anywhere: files shared into the app are
 // parked in a local cache until the page picks them up.
-const VERSION = "v4";
+const VERSION = "__BUILD__"; // replaced by web/build_site.py on every deploy
 const APP_CACHE = "ride-coach-app-" + VERSION;
 const SHARE_CACHE = "ride-coach-shared";
 const PYODIDE_HOST = "cdn.jsdelivr.net";

@@ -17,6 +17,8 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
                  "sample/sample_ride.csv", "ride_report/webapi.py", "vehicles/yz250f_2020.json", "riders/neil.json"):
         assert (out / name).exists(), name
     assert (out / "icon-192.png").read_bytes()[:4] == b"\x89PNG"
+    for name in ("index.html", "app.js", "sw.js"):  # build stamp filled in everywhere
+        assert "__BUILD__" not in (out / name).read_text(encoding="utf-8"), name
     files = json.loads((out / "pyfiles.json").read_text())
     assert "webapi.py" in files and all((out / "ride_report" / f).exists() for f in files)
     veh = json.loads((out / "vehicles" / "index.json").read_text(encoding="utf-8"))

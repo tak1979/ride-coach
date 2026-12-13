@@ -8,8 +8,10 @@ pyfiles.json, vehicles/index.json, riders/index.json.
 The Japanese font (M PLUS 1p, SIL OFL) is downloaded here, not stored in the repository.
 """
 import json
+import os
 import shutil
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -65,8 +67,12 @@ def build(out, font_cache=None):
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
+    # A new stamp on every build: the page adds it to each URL and the service worker names its
+    # cache after it, so a phone never mixes files from two deploys.
+    build_id = (os.environ.get("GITHUB_SHA", "")[:7] or "local") + "-" + time.strftime("%Y%m%d%H%M%S", time.gmtime())
     for name in PAGE_FILES:
-        shutil.copy(ROOT / "web" / name, out / name)
+        text = (ROOT / "web" / name).read_text(encoding="utf-8")
+        (out / name).write_text(text.replace("__BUILD__", build_id), encoding="utf-8")
 
     make_icon(out / "icon-192.png", 192)
     make_icon(out / "icon-512.png", 512)
