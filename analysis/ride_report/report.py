@@ -57,6 +57,7 @@ TEXT = {
         "map_note": "位置は始点からの相対距離（緯度経度は載せていません）。□の数字＝速度が下がりきった点（コーナー）に"
                     "走った順で自動で付けた番号で、公式のコーナー番号ではありません",
         "start": "スタート/フィニッシュ", "scale": "100 m",
+        "top_callout": "吹き出し＝セクター（コーナーとコーナーの間）の最高速",
         "corner_tbl": "コーナーの最低速度", "corner": "コーナー", "cmp_short": "比較",
         "speed_title": "速度の比較（距離ごと）", "dist": "スタートからの距離 [m]（比較周は全長を合わせて伸縮）",
         "delta": "タイム差 [秒]", "delta_leg": "（＋＝比較周が遅い）", "throttle": "スロットル開度 [%]",
@@ -67,7 +68,8 @@ TEXT = {
         "gg": "G-G ダイアグラム", "gg_title": "G-G ダイアグラムとラップタイム",
         "lat_axis": "横G [G]（＋左 / −右）", "long_axis": "前後G [G]（＋加速 / −減速＝エンブレ＋ブレーキ）",
         "laptimes": "ラップタイムの推移", "valid": "有効な周", "invalid": "遅い周（除外）", "sec": "ラップタイム [秒]",
-        "best_mark": "ベスト", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
+        "best_mark": "ベスト", "hidden": "遅い周 {n} 周（{nos}）は除外して表示していません",
+        "gap_lbl": "+{d:.2f}", "valid_gap": "有効な周（数字＝ベストとの差 [秒]）", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
         "nolaps": "周回を分けられませんでした。--gate でスタート/フィニッシュ地点を指定してください。ログ全体を1本として描きます。",
         "nolaps_title": "周回を分けられませんでした",
         "whole": "ログ全体", "teacher": "教師",
@@ -85,6 +87,7 @@ TEXT = {
         "map_note": "Positions are metres from the start point (no latitude/longitude shown). Boxed numbers mark where "
                     "the speed bottoms out (corners), numbered in riding order - not official corner numbers",
         "start": "Start/Finish", "scale": "100 m",
+        "top_callout": "Callout = top speed of each sector (between corners)",
         "corner_tbl": "Corner minimum speed", "corner": "Corner", "cmp_short": "Compared",
         "speed_title": "Speed comparison by distance", "dist": "Distance from start [m] (compared lap scaled to the same length)",
         "delta": "Time gap [s]", "delta_leg": "(+ = compared lap slower)", "throttle": "Throttle [%]",
@@ -95,7 +98,8 @@ TEXT = {
         "gg": "G-G diagram", "gg_title": "G-G diagram and lap times",
         "lat_axis": "Lateral G (+left / -right)", "long_axis": "Longitudinal G (+accel / -decel = engine brake + brakes)",
         "laptimes": "Lap times", "valid": "Valid", "invalid": "Slow (excluded)", "sec": "Lap time [s]",
-        "best_mark": "Best", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
+        "best_mark": "Best", "hidden": "{n} slow lap(s) ({nos}) excluded and not shown",
+        "gap_lbl": "+{d:.2f}", "valid_gap": "Valid laps (number = gap to best [s])", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
         "nolaps": "Could not split into laps. Give the start/finish point with --gate. The whole log is drawn as one run.",
         "nolaps_title": "Could not split into laps",
         "whole": "Whole log", "teacher": "Teacher",
@@ -140,6 +144,10 @@ def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
     back = np.searchsorted(s, s - lookback_m)
     out = []
     for i in range(len(s)):
+        # a dip right at the start/finish line is only the edge of the lap (the speed keeps falling into
+        # the next lap's first corner), not a corner
+        if s[i] < window_m or s[i] > s[-1] - window_m:
+            continue
         if v[i] > v[lo[i]:hi[i]].min():
             continue
         if v[back[i]:i + 1].max() - v[i] < min_drop:
@@ -147,6 +155,30 @@ def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
         if out and s[i] - out[-1][1] < window_m:
             continue
         out.append((i, float(s[i]), float(ch["speed"][max(0, i - 3):i + 4].min())))
+    return out
+
+
+def sector_top_speeds(ch, corners):
+    """Fastest point between neighbouring corners: list of (index, speed), in riding order.
+
+    The stretch after the last corner and the one before the first corner are one straight across the
+    start/finish line, so they are counted as one sector.
+    """
+    n = len(ch["speed"])
+    if not corners or n < 2:
+        return []
+    cuts = [c[0] for c in corners]
+    segs = [(cuts[k], cuts[k + 1]) for k in range(len(cuts) - 1)]
+    wrap = [(cuts[-1], n - 1), (0, cuts[0])]
+    out = []
+    for a, b in segs:
+        if b > a:
+            i = a + int(np.argmax(ch["speed"][a:b + 1]))
+            out.append((i, float(ch["speed"][i])))
+    best = max(((a + int(np.argmax(ch["speed"][a:b + 1])),) for a, b in wrap if b > a),
+               key=lambda t: ch["speed"][t[0]], default=None)
+    if best is not None:
+        out.append((best[0], float(ch["speed"][best[0]])))
     return out
 
 
@@ -262,11 +294,11 @@ def _page_summary(pdf, T, df, laps, best, title):
     plt.close(fig)
 
 
-def _corner_label_points(ch, corners, offset):
-    """Label positions pushed out from the course, away from its centre."""
+def _corner_label_points(ch, idx, offset):
+    """Label positions for the points `idx`, pushed out from the course, away from its centre."""
     cxm, cym = np.mean(ch["x"]), np.mean(ch["y"])
     pts = []
-    for i, _, _ in corners:
+    for i in idx:
         j0, j1 = max(0, i - 3), min(len(ch["x"]) - 1, i + 3)
         tx, ty = ch["x"][j1] - ch["x"][j0], ch["y"][j1] - ch["y"][j0]
         nrm = np.hypot(tx, ty) or 1.0
@@ -281,7 +313,7 @@ def _corner_label_points(ch, corners, offset):
 def _draw_course(ax, ch, corners, lw_base=12):
     ax.plot(ch["x"], ch["y"], color=COURSE, lw=lw_base, solid_capstyle="round", zorder=1)
     ext = max(np.ptp(ch["x"]), np.ptp(ch["y"]), 1.0)
-    for n, ((i, _, _), (px, py)) in enumerate(zip(corners, _corner_label_points(ch, corners, ext * 0.055)), start=1):
+    for n, ((i, _, _), (px, py)) in enumerate(zip(corners, _corner_label_points(ch, [c[0] for c in corners], ext * 0.055)), start=1):
         ax.plot([ch["x"][i], px], [ch["y"][i], py], color="#888888", lw=0.6, zorder=4)
         _box(ax, px, py, str(n))
     # start/finish: a bar across the track and an arrow in the riding direction
@@ -314,7 +346,16 @@ def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
     ax.autoscale()
     ax.margins(0.10)
     ax.axis("off")
+    # callouts: fastest point of each sector (between neighbouring corners)
+    tops = sector_top_speeds(ch, corners)
+    for (i, v), (px, py) in zip(tops, _corner_label_points(ch, [t[0] for t in tops], ext * 0.10)):
+        ax.plot([ch["x"][i], px], [ch["y"][i], py], color="#999999", lw=0.6, zorder=4)
+        ax.plot(ch["x"][i], ch["y"][i], "o", ms=3.5, color=INK, zorder=5)
+        ax.text(px, py, f"{v:.0f} km/h", ha="center", va="center", fontsize=8.5, weight="bold", color=INK, zorder=7,
+                bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="#999999", lw=0.6))
     ax.plot([], [], color="black", lw=2.2, label=T["start"])
+    if tops:
+        ax.plot([], [], "o", ms=3.5, color=INK, label=T["top_callout"])
     ax.legend(loc="lower right", fontsize=8.5)
     # 100 m scale bar under the course
     xl, yl = ax.get_xlim(), ax.get_ylim()
@@ -446,28 +487,36 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     cb.outline.set_visible(False)
 
     b = fig.add_axes([0.56, 0.18, 0.41, 0.66])
-    if laps:
+    shown = [l for l in laps if l["valid"]]
+    if shown:
+        # only the valid laps: slow laps (out-lap, pit) would stretch the scale and hide the gaps that matter
         best = best_lap(laps)
-        nos = [l["no"] for l in laps]
-        times = [l["time"] for l in laps]
-        colors = [BEST_COLOR if l["valid"] else "#d0d0d0" for l in laps]
-        b.bar(range(len(laps)), times, color=colors, width=0.7)
-        b.set_xticks(range(len(laps)))
-        b.set_xticklabels(nos, fontsize=8)
-        valid_t = [l["time"] for l in laps if l["valid"]]
-        if valid_t:
-            b.set_ylim(min(valid_t) * 0.97, max(times) * 1.03)
-        if best is not None:
-            bi = nos.index(best["no"])
-            b.annotate(f"{T['best_mark']} {fmt_time(best['time'])}", xy=(bi, best["time"]),
-                       xytext=(0, 14), textcoords="offset points", ha="center", fontsize=9, color=RED, weight="bold",
-                       arrowprops=dict(arrowstyle="-", color=RED, lw=0.8))
+        times = [l["time"] for l in shown]
+        x = range(len(shown))
+        colors = [CMP_COLOR if l["no"] == best["no"] else BEST_COLOR for l in shown]
+        b.bar(x, times, color=colors, width=0.7)
+        b.set_xticks(list(x))
+        b.set_xticklabels([l["no"] for l in shown], fontsize=8)
+        lo, hi = min(times), max(times)
+        span = max(hi - lo, 0.5)
+        b.set_ylim(lo - span * 0.6, hi + span * 0.35)
+        for k, l in enumerate(shown):
+            if l["no"] == best["no"]:
+                b.text(k, l["time"] + span * 0.04, f"{T['best_mark']}\n{fmt_time(l['time'])}", ha="center",
+                       va="bottom", fontsize=8.5, color=RED, weight="bold")
+            elif len(shown) <= 30:
+                b.text(k, l["time"] + span * 0.03, T["gap_lbl"].format(d=l["time"] - best["time"]), ha="center",
+                       va="bottom", fontsize=7.5, color=INK, rotation=90 if len(shown) > 15 else 0)
         b.set_xlabel(T["lap"])
         b.set_ylabel(T["sec"])
         b.set_title(T["laptimes"], loc="left", weight="bold")
-        b.legend(handles=[Rectangle((0, 0), 1, 1, color=BEST_COLOR), Rectangle((0, 0), 1, 1, color="#d0d0d0")],
-                 labels=[T["valid"], T["invalid"]], loc="upper right", ncol=2)
+        b.legend(handles=[Rectangle((0, 0), 1, 1, color=CMP_COLOR), Rectangle((0, 0), 1, 1, color=BEST_COLOR)],
+                 labels=[T["best_mark"], T["valid_gap"]], loc="upper right", ncol=2)
         b.grid(False, axis="x")
+        hidden = [l for l in laps if not l["valid"]]
+        if hidden:
+            nos = ", ".join(str(l["no"]) for l in hidden[:8]) + ("…" if len(hidden) > 8 else "")
+            b.text(0.0, -0.13, T["hidden"].format(n=len(hidden), nos=nos), transform=b.transAxes, fontsize=8, color=MUTE)
     else:
         b.axis("off")
     _note(fig, T["g_note"])
