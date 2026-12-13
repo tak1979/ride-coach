@@ -43,6 +43,7 @@ def test_svg_pages_for_the_phone():
     assert r["image_format"] == "svg" and len(r["pages"]) == 4
     svg = base64.b64decode(r["pages"][2]).decode()
     assert svg.lstrip().startswith("<?xml") and "<svg" in svg and "<path" in svg
+    assert "<text" in svg  # labels are real text, drawn by the browser's own fonts
     with pytest.raises(ValueError):
         run(image_format="gif")
 

@@ -225,7 +225,10 @@ class PngSink:
 
     def savefig(self, fig):
         buf = io.BytesIO()
-        fig.savefig(buf, format=self.fmt, dpi=self.dpi)
+        # SVG: write text as <text> for the browser to draw with its own fonts. Turning glyphs into
+        # paths left every label empty on iPhone (Pyodide), while lines and the PDF were fine.
+        with matplotlib.rc_context({"svg.fonttype": "none"}):
+            fig.savefig(buf, format=self.fmt, dpi=self.dpi)
         self.pages.append(buf.getvalue())
 
 

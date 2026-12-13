@@ -4,6 +4,7 @@ Nothing here touches the network. Everything is plain JSON-able data so JavaScri
 """
 import base64
 import json
+import logging
 import tempfile
 from pathlib import Path
 
@@ -25,7 +26,10 @@ def setup_fonts(paths_json):
         font_manager.fontManager.addfont(p)
     name = find_japanese_font()
     if name:
-        matplotlib.rcParams["font.family"] = name
+        # The on-screen SVG names these fonts and the phone draws the text with the first it has
+        # (iPhone: Hiragino), so list phone fonts after the bundled one. Silence "not found" notes.
+        logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
+        matplotlib.rcParams["font.family"] = [name, "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "sans-serif"]
     matplotlib.rcParams["pdf.fonttype"] = 42
     return name or ""
 

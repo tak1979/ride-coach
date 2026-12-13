@@ -1,6 +1,6 @@
 // Offline cache + Web Share Target receiver. Nothing is sent anywhere: files shared into the app are
 // parked in a local cache until the page picks them up.
-const VERSION = "v3";
+const VERSION = "v4";
 const APP_CACHE = "ride-coach-app-" + VERSION;
 const SHARE_CACHE = "ride-coach-shared";
 const PYODIDE_HOST = "cdn.jsdelivr.net";
