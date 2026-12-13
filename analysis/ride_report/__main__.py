@@ -51,6 +51,9 @@ def run(a):
             print("Japanese font not found. Install Noto Sans CJK JP, or use --lang en.", file=sys.stderr)
             return 2
         matplotlib.rcParams["font.family"] = font
+        # Embed as TrueType (Type 42) instead of Type 3. With matplotlib 3.10 on macOS (Python 3.10)
+        # the Type 3 writer failed with "'ascii' codec can't encode"; Type 42 avoids that path.
+        matplotlib.rcParams["pdf.fonttype"] = 42
 
     df = load_log(a.log, a.preset)
     df.attrs["show_source"] = a.show_source
