@@ -1,4 +1,9 @@
-"""Build the PDF report (matplotlib only, no browser needed)."""
+"""Build the PDF report (matplotlib only, no browser needed).
+
+The look follows the Drogger ride-analysis reports (A4 landscape): a dark numbered header with a
+one-line takeaway in red, frameless legends, the course as a light grey band with numbered corner
+boxes, and dotted corner lines on the distance graphs. Riders/laps are told apart by colour only.
+"""
 import io
 
 import matplotlib
@@ -8,40 +13,93 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.patches import Rectangle  # noqa: E402
 
-from .geo import lateral_g, long_g, to_xy  # noqa: E402
+from .geo import lateral_g, long_g, samples_for, smooth, to_xy  # noqa: E402
 from .laps import best_lap, compare_lap, fmt_time  # noqa: E402
 
 A4_LANDSCAPE = (11.69, 8.27)
-BEST_COLOR = "#1F77B4"
-CMP_COLOR = "#FF7F0E"
+BEST_COLOR = "#3AB4E6"   # main lap (light blue)
+CMP_COLOR = "#1F3A93"    # compared lap / teacher (navy)
+RED = "#b30000"          # takeaways and gaps
+INK = "#1d1d1f"
+MUTE = "#666666"
+COURSE = "#d9d9d9"
+CARD_BG = "#f6f7f9"
+OFF_LEVEL = 10.0         # throttle below this % = "throttle closed"
+
+STYLE = {
+    "font.size": 10,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.edgecolor": "#888888",
+    "axes.titlesize": 11,
+    "axes.grid": True,
+    "grid.color": "#e6e6e6",
+    "grid.linewidth": 0.6,
+    "legend.frameon": False,
+    "legend.fontsize": 8.5,
+    "xtick.color": "#444444",
+    "ytick.color": "#444444",
+}
 
 TEXT = {
     "ja": {
         "summary": "走行サマリー", "source": "ログ", "laps": "周回数（有効/全体）", "best": "ベストラップ",
-        "top": "最高速", "latg": "最大横G", "decel": "最大減速G", "lap": "周", "time": "ラップタイム",
-        "diff": "ベストとの差", "vmax": "最高速 [km/h]", "vmin": "最低速 [km/h]", "note_invalid": "* 遅い周（アウトラップ・ピット等）は比較に使っていません",
-        "map": "走行ライン（ベストラップ、色＝速度）", "east": "東西 [m]", "north": "南北 [m]",
-        "speed_kmh": "速度 [km/h]", "map_note": "位置は始点からの相対距離です（緯度経度は載せていません）",
-        "start": "スタート/フィニッシュ", "speed_title": "速度の比較（距離ごと）", "dist": "スタートからの距離 [m]",
-        "delta": "タイム差 [s]\n（＋＝比較周が遅い）", "throttle": "スロットル開度 [%]",
-        "gg": "G-G ダイアグラム（ベストラップ）", "lat_axis": "横G [G]（＋左 / −右）", "long_axis": "前後G [G]（＋加速 / −減速）",
-        "laptimes": "ラップタイムの推移", "valid": "有効な周", "invalid": "遅い周（除外）", "sec": "ラップタイム [s]",
+        "top": "最高速", "latg": "最大横G", "decel": "最大減速G（エンブレ＋ブレーキ）", "lap": "周", "time": "ラップタイム",
+        "diff": "ベストとの差", "vmax": "最高速 km/h", "vmin": "最低速 km/h",
+        "note_invalid": "灰色の周（＊）は遅い周（アウトラップ・ピット等）で、比較に使っていません",
+        "meta": "{n}周を記録（有効 {v} 周）／位置・速度は GPS、G は GPS から計算した推定値",
+        "more": "ほか {n} 周は省略",
+        "map": "走行ライン", "map_take": "最高速 {vmax:.0f} km/h ／ 最低速 {vmin:.0f} km/h",
+        "speed_kmh": "速度 [km/h]",
+        "map_note": "位置は始点からの相対距離（緯度経度は載せていません）。□の数字＝速度が下がりきった点（コーナー）に"
+                    "走った順で自動で付けた番号で、公式のコーナー番号ではありません",
+        "start": "スタート/フィニッシュ", "scale": "100 m",
+        "corner_tbl": "コーナーの最低速度", "corner": "コーナー", "cmp_short": "比較",
+        "speed_title": "速度の比較（距離ごと）", "dist": "スタートからの距離 [m]（比較周は全長を合わせて伸縮）",
+        "delta": "タイム差 [秒]", "delta_leg": "（＋＝比較周が遅い）", "throttle": "スロットル開度 [%]",
+        "off": "アクセルを閉じた位置（開度 {lvl:.0f}% 未満）",
+        "take_gap": "比較周との差 {d:+.2f} 秒", "take_nocmp": "比較する周がありません",
+        "speed_note": "タイム差は周の全長を 1 として同じ割合の地点で比べた値。GPS 速度は約 0.3 秒遅れます。"
+                      "ブレーキ操作はデータにないため、減速の始まりは「アクセルを閉じた位置」で示します",
+        "gg": "G-G ダイアグラム", "gg_title": "G-G ダイアグラムとラップタイム",
+        "lat_axis": "横G [G]（＋左 / −右）", "long_axis": "前後G [G]（＋加速 / −減速＝エンブレ＋ブレーキ）",
+        "laptimes": "ラップタイムの推移", "valid": "有効な周", "invalid": "遅い周（除外）", "sec": "ラップタイム [秒]",
+        "best_mark": "ベスト", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
         "nolaps": "周回を分けられませんでした。--gate でスタート/フィニッシュ地点を指定してください。ログ全体を1本として描きます。",
-        "whole": "ログ全体", "teacher": "教師", "g_note": "G は GPS の位置と速度から計算した推定値です（約0.5秒の平滑化、実際より小さめに出ます）",
+        "nolaps_title": "周回を分けられませんでした",
+        "whole": "ログ全体", "teacher": "教師",
+        "g_note": "G は GPS の位置と速度から計算した推定値です（約 0.5 秒の平滑化のため、実際より小さめに出ます）",
     },
     "en": {
         "summary": "Ride summary", "source": "Log", "laps": "Laps (valid/total)", "best": "Best lap",
-        "top": "Top speed", "latg": "Max lateral G", "decel": "Max braking G", "lap": "Lap", "time": "Lap time",
-        "diff": "Gap to best", "vmax": "Max [km/h]", "vmin": "Min [km/h]", "note_invalid": "* Slow laps (out-lap, pit, ...) are not used for comparisons",
-        "map": "Riding line (best lap, colour = speed)", "east": "East-West [m]", "north": "North-South [m]",
-        "speed_kmh": "Speed [km/h]", "map_note": "Positions are metres from the start point (no latitude/longitude shown)",
-        "start": "Start/Finish", "speed_title": "Speed comparison by distance", "dist": "Distance from start [m]",
-        "delta": "Time gap [s]\n(+ = compared lap slower)", "throttle": "Throttle [%]",
-        "gg": "G-G diagram (best lap)", "lat_axis": "Lateral G (+left / -right)", "long_axis": "Longitudinal G (+accel / -brake)",
+        "top": "Top speed", "latg": "Max lateral G", "decel": "Max decel G (engine brake + brakes)", "lap": "Lap",
+        "time": "Lap time", "diff": "Gap to best", "vmax": "Max km/h", "vmin": "Min km/h",
+        "note_invalid": "Grey laps (*) are slow laps (out-lap, pit, ...) and are not used for comparisons",
+        "meta": "{n} laps recorded ({v} valid) / position and speed from GPS, G estimated from GPS",
+        "more": "{n} more laps not shown",
+        "map": "Riding line", "map_take": "Top {vmax:.0f} km/h / slowest {vmin:.0f} km/h",
+        "speed_kmh": "Speed [km/h]",
+        "map_note": "Positions are metres from the start point (no latitude/longitude shown). Boxed numbers mark where "
+                    "the speed bottoms out (corners), numbered in riding order - not official corner numbers",
+        "start": "Start/Finish", "scale": "100 m",
+        "corner_tbl": "Corner minimum speed", "corner": "Corner", "cmp_short": "Compared",
+        "speed_title": "Speed comparison by distance", "dist": "Distance from start [m] (compared lap scaled to the same length)",
+        "delta": "Time gap [s]", "delta_leg": "(+ = compared lap slower)", "throttle": "Throttle [%]",
+        "off": "Throttle closed (below {lvl:.0f}%)",
+        "take_gap": "Gap to compared lap {d:+.2f} s", "take_nocmp": "No lap to compare",
+        "speed_note": "The gap compares points at the same fraction of the lap length. GPS speed lags by about 0.3 s. "
+                      "Brake input is not logged, so the start of slowing is shown as the point where the throttle closes",
+        "gg": "G-G diagram", "gg_title": "G-G diagram and lap times",
+        "lat_axis": "Lateral G (+left / -right)", "long_axis": "Longitudinal G (+accel / -decel = engine brake + brakes)",
         "laptimes": "Lap times", "valid": "Valid", "invalid": "Slow (excluded)", "sec": "Lap time [s]",
+        "best_mark": "Best", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
         "nolaps": "Could not split into laps. Give the start/finish point with --gate. The whole log is drawn as one run.",
-        "whole": "Whole log", "teacher": "Teacher", "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
+        "nolaps_title": "Could not split into laps",
+        "whole": "Whole log", "teacher": "Teacher",
+        "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
     },
 }
 
@@ -67,147 +125,352 @@ def time_delta(ref, cmp, n=1000):
     return f * ref["s"][-1], t_cmp - t_ref
 
 
+def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
+    """Points where the speed bottoms out, in riding order: list of (index, distance, speed).
+
+    A point counts when it is the slowest within +-window_m and the speed fell at least min_drop km/h
+    over the lookback_m before it. The speed is smoothed over about 1 s first.
+    """
+    s = ch["s"]
+    if len(s) < 5 or s[-1] <= 0:
+        return []
+    v = smooth(ch["speed"], samples_for(ch["t"], 1.0))
+    lo = np.searchsorted(s, s - window_m)
+    hi = np.searchsorted(s, s + window_m, side="right")
+    back = np.searchsorted(s, s - lookback_m)
+    out = []
+    for i in range(len(s)):
+        if v[i] > v[lo[i]:hi[i]].min():
+            continue
+        if v[back[i]:i + 1].max() - v[i] < min_drop:
+            continue
+        if out and s[i] - out[-1][1] < window_m:
+            continue
+        out.append((i, float(s[i]), float(ch["speed"][max(0, i - 3):i + 4].min())))
+    return out
+
+
+def throttle_off_points(ch, level=OFF_LEVEL):
+    """Indices where the throttle falls below `level` % (after being above it)."""
+    if "throttle" not in ch:
+        return np.array([], dtype=int)
+    th = ch["throttle"]
+    return np.where((th[1:] < level) & (th[:-1] >= level))[0] + 1
+
+
+# ---------------------------------------------------------------- page furniture
+
+def _header(fig, no, title, take=None):
+    """Numbered dark badge + title + red takeaway, with a heavy rule under them."""
+    fig.text(0.035, 0.944, f" {no} ", fontsize=12, color="white", weight="bold", va="center",
+             bbox=dict(boxstyle="square,pad=0.25", fc=INK, ec="none"))
+    fig.text(0.075, 0.944, title, fontsize=17, weight="bold", color=INK, va="center")
+    if take:
+        fig.text(0.965, 0.944, take, fontsize=11.5, weight="bold", color=RED, va="center", ha="right")
+    fig.add_artist(Line2D([0.035, 0.965], [0.912, 0.912], lw=2.5, color=INK, transform=fig.transFigure))
+
+
+def _note(fig, text, y=0.025):
+    fig.text(0.035, y, text, fontsize=8, color=MUTE, wrap=True)
+
+
+def _box(ax, x, y, label, fontsize=9, **kw):
+    ax.text(x, y, label, ha="center", va="center", fontsize=fontsize, color=INK, zorder=6,
+            bbox=dict(boxstyle="square,pad=0.25", fc="white", ec="#555555", lw=0.8), **kw)
+
+
+def _corner_ticks(ax, corners, top=True):
+    for n, (_, s, _) in enumerate(corners, start=1):
+        ax.axvline(s, color="#c8c8c8", lw=0.7, ls=":", zorder=0)
+        if top:
+            ax.text(s, 1.0, str(n), transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=7.5,
+                    color=INK, bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="#777777", lw=0.6))
+
+
+def _card(fig, x, y, w, h, name, value, color, sub=None):
+    fig.add_artist(Rectangle((x, y), w, h, transform=fig.transFigure, fc=CARD_BG, ec="none"))
+    fig.add_artist(Rectangle((x, y), 0.007, h, transform=fig.transFigure, fc=color, ec="none"))
+    fig.text(x + 0.02, y + h * 0.70, name, fontsize=10, color=INK, va="center")
+    fig.text(x + 0.02, y + h * 0.32, value, fontsize=20, weight="bold", color=INK, va="center")
+    if sub:
+        fig.text(x + w - 0.015, y + h * 0.32, sub, fontsize=10, weight="bold", color=RED, va="center", ha="right")
+
+
+# ---------------------------------------------------------------- pages
+
 def _page_summary(pdf, T, df, laps, best, title):
     fig = plt.figure(figsize=A4_LANDSCAPE)
-    fig.text(0.05, 0.93, title, fontsize=20, weight="bold")
+    fig.text(0.035, 0.935, f"{title}　{T['summary']}", fontsize=20, weight="bold", color=INK, va="center")
+    valid = [l for l in laps if l.get("valid")]
+    meta = T["meta"].format(n=len(laps), v=len(valid))
     if df.attrs.get("show_source"):  # off by default: file names often contain dates and places
-        fig.text(0.05, 0.89, f"{T['source']}: {df.attrs.get('source', '')}", fontsize=10, color="#555")
+        meta += f"／{T['source']}: {df.attrs.get('source', '')}"
+    fig.text(0.035, 0.885, meta, fontsize=9, color=MUTE, va="center")
+    fig.add_artist(Line2D([0.035, 0.965], [0.86, 0.86], lw=1.0, color="#bbbbbb", transform=fig.transFigure))
+
     ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
     ax = long_g(df.speed.values, df.t.values)
-    valid = [l for l in laps if l.get("valid")]
-    rows = [
-        (T["laps"], f"{len(valid)} / {len(laps)}"),
-        (T["best"], f"{fmt_time(best['time'])} ({T['lap']} {best['no']})" if best else "-"),
-        (T["top"], f"{df.speed.max():.1f} km/h"),
-        (T["latg"], f"{np.abs(ay).max():.2f} G"),
-        (T["decel"], f"{-ax.min():.2f} G"),
+    cards = [
+        (T["best"] + (f"　{T['lap']} {best['no']}" if best else ""), fmt_time(best["time"]) if best else "-", BEST_COLOR),
+        (T["top"], f"{df.speed.max():.1f} km/h", INK),
+        (T["latg"], f"{np.abs(ay).max():.2f} G", INK),
+        (T["decel"], f"{-ax.min():.2f} G", INK),
+        (T["laps"], f"{len(valid)} / {len(laps)}", INK),
     ]
-    for k, (a, b) in enumerate(rows):
-        fig.text(0.05, 0.80 - k * 0.05, a, fontsize=13)
-        fig.text(0.25, 0.80 - k * 0.05, b, fontsize=13, weight="bold")
-    fig.text(0.05, 0.50, T["g_note"], fontsize=9, color="#555")
+    h, gap, y = 0.115, 0.025, 0.72
+    for name, value, color in cards:
+        _card(fig, 0.035, y, 0.36, h, name, value, color)
+        y -= h + gap
+    _note(fig, T["g_note"], y=0.03)
 
     if laps:
-        tbl = fig.add_axes([0.50, 0.08, 0.45, 0.80])
-        tbl.axis("off")
-        shown = laps[:30]
-        cells = []
-        for l in shown:
-            g = df.iloc[l["i0"]:l["i1"] + 1]
-            gap = f"+{l['time'] - best['time']:.3f}" if best and l["valid"] else "-"
-            mark = "" if l["valid"] else " *"
-            cells.append([f"{l['no']}{mark}", fmt_time(l["time"]), gap, f"{g.speed.max():.1f}", f"{g.speed.min():.1f}"])
-        t = tbl.table(cellText=cells, colLabels=[T["lap"], T["time"], T["diff"], T["vmax"], T["vmin"]],
-                      loc="upper center", cellLoc="center")
-        t.auto_set_font_size(False)
-        t.set_fontsize(9)
-        t.scale(1, 1.25)
+        x0, x1 = 0.44, 0.965
+        cols = [(T["lap"], 0.0, "left"), (T["time"], 0.16, "left"), (T["diff"], 0.38, "left"),
+                (T["vmax"], 0.70, "right"), (T["vmin"], 0.92, "right")]
+        max_rows = 26
+        shown = laps[:max_rows]
+        top, bottom = 0.825, 0.10
+        rh = min(0.038, (top - bottom) / (len(shown) + 1))
+
+        def cx(f):
+            return x0 + f * (x1 - x0)
+
+        for label, f, ha in cols:
+            fig.text(cx(f), top, label, fontsize=8.5, color=MUTE, ha=ha, va="center")
+        fig.add_artist(Line2D([x0, x1], [top - rh / 2] * 2, lw=0.8, color="#dddddd", transform=fig.transFigure))
         for r, l in enumerate(shown, start=1):
-            if best and l["no"] == best["no"]:
-                for c in range(5):
-                    t[r, c].set_facecolor("#DCEBFA")
-            elif not l["valid"]:
-                for c in range(5):
-                    t[r, c].get_text().set_color("#999")
-        fig.text(0.50, 0.04, T["note_invalid"], fontsize=9, color="#555")
+            y = top - r * rh
+            g = df.iloc[l["i0"]:l["i1"] + 1]
+            is_best = best is not None and l["no"] == best["no"]
+            color = INK if l["valid"] else "#a0a0a0"
+            if is_best:
+                fig.add_artist(Rectangle((x0, y - rh / 2), x1 - x0, rh, transform=fig.transFigure,
+                                         fc="#e8f6fc", ec="none"))
+            gap_s = f"+{l['time'] - best['time']:.3f}" if best and l["valid"] and not is_best else ("—" if is_best else "-")
+            vals = [f"{l['no']}" + ("" if l["valid"] else " *"), fmt_time(l["time"]), gap_s,
+                    f"{g.speed.max():.1f}", f"{g.speed.min():.1f}"]
+            for (label, f, ha), val in zip(cols, vals):
+                bold = is_best and f in (0.16,)
+                fig.text(cx(f), y, val, fontsize=9.5, color=color, ha=ha, va="center", weight="bold" if bold else "normal")
+            if is_best:
+                fig.text(cx(0.055), y, "●", fontsize=8, color=BEST_COLOR, ha="left", va="center")
+            fig.add_artist(Line2D([x0, x1], [y - rh / 2] * 2, lw=0.6, color="#e2e2e2", transform=fig.transFigure))
+        if len(laps) > max_rows:
+            fig.text(x0, top - (len(shown) + 1) * rh, T["more"].format(n=len(laps) - max_rows), fontsize=8.5, color=MUTE)
+        fig.text(x0, 0.06, T["note_invalid"], fontsize=8, color=MUTE)
     pdf.savefig(fig)
     plt.close(fig)
 
 
-def _page_map(pdf, T, ch, label):
-    fig, ax = plt.subplots(figsize=A4_LANDSCAPE)
+def _corner_label_points(ch, corners, offset):
+    """Label positions pushed out from the course, away from its centre."""
+    cxm, cym = np.mean(ch["x"]), np.mean(ch["y"])
+    pts = []
+    for i, _, _ in corners:
+        j0, j1 = max(0, i - 3), min(len(ch["x"]) - 1, i + 3)
+        tx, ty = ch["x"][j1] - ch["x"][j0], ch["y"][j1] - ch["y"][j0]
+        nrm = np.hypot(tx, ty) or 1.0
+        nx, ny = -ty / nrm, tx / nrm
+        px, py = ch["x"][i], ch["y"][i]
+        if (px - cxm) * nx + (py - cym) * ny < 0:
+            nx, ny = -nx, -ny
+        pts.append((px + nx * offset, py + ny * offset))
+    return pts
+
+
+def _draw_course(ax, ch, corners, lw_base=12):
+    ax.plot(ch["x"], ch["y"], color=COURSE, lw=lw_base, solid_capstyle="round", zorder=1)
+    ext = max(np.ptp(ch["x"]), np.ptp(ch["y"]), 1.0)
+    for n, ((i, _, _), (px, py)) in enumerate(zip(corners, _corner_label_points(ch, corners, ext * 0.055)), start=1):
+        ax.plot([ch["x"][i], px], [ch["y"][i], py], color="#888888", lw=0.6, zorder=4)
+        _box(ax, px, py, str(n))
+    # start/finish: a bar across the track and an arrow in the riding direction
+    j = min(len(ch["x"]) - 1, 5)
+    tx, ty = ch["x"][j] - ch["x"][0], ch["y"][j] - ch["y"][0]
+    nrm = np.hypot(tx, ty) or 1.0
+    tx, ty = tx / nrm, ty / nrm
+    x0, y0 = ch["x"][0], ch["y"][0]
+    bar = ext * 0.025
+    ax.plot([x0 - ty * bar, x0 + ty * bar], [y0 + tx * bar, y0 - tx * bar], color="black", lw=2.2, zorder=5)
+    ax.annotate("", xy=(x0 + tx * ext * 0.07 + ty * bar * 1.6, y0 + ty * ext * 0.07 - tx * bar * 1.6),
+                xytext=(x0 + ty * bar * 1.6, y0 - tx * bar * 1.6),
+                arrowprops=dict(arrowstyle="->", lw=1.3, color="black"), zorder=5)
+    return ext
+
+
+def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
+    corners = find_corners(ch) if corners is None else corners
+    fig = plt.figure(figsize=A4_LANDSCAPE)
+    _header(fig, no, f"{T['map']} — {label}",
+            T["map_take"].format(vmax=np.nanmax(ch["speed"]), vmin=np.nanmin(ch["speed"])))
+    ax = fig.add_axes([0.035, 0.13, 0.62, 0.76])
+    ext = _draw_course(ax, ch, corners)
     pts = np.column_stack([ch["x"], ch["y"]]).reshape(-1, 1, 2)
     seg = np.concatenate([pts[:-1], pts[1:]], axis=1)
-    lc = LineCollection(seg, cmap="turbo", linewidth=3)
+    lc = LineCollection(seg, cmap="turbo", linewidth=4, zorder=2, capstyle="round")
     lc.set_array(ch["speed"][:-1])
     ax.add_collection(lc)
-    ax.plot(ch["x"][0], ch["y"][0], "k^", markersize=12, label=T["start"])
     ax.set_aspect("equal")
     ax.autoscale()
-    ax.margins(0.08)
-    ax.set_xlabel(T["east"])
-    ax.set_ylabel(T["north"])
-    ax.set_title(f"{T['map']} — {label}")
-    ax.grid(alpha=0.3)
-    ax.legend(loc="upper right")
-    fig.colorbar(lc, ax=ax, label=T["speed_kmh"], shrink=0.8)
-    fig.text(0.05, 0.03, T["map_note"], fontsize=9, color="#555")
+    ax.margins(0.10)
+    ax.axis("off")
+    ax.plot([], [], color="black", lw=2.2, label=T["start"])
+    ax.legend(loc="lower right", fontsize=8.5)
+    # 100 m scale bar under the course
+    xl, yl = ax.get_xlim(), ax.get_ylim()
+    sx, sy = xl[0] + (xl[1] - xl[0]) * 0.02, yl[0] + (yl[1] - yl[0]) * 0.02
+    ax.plot([sx, sx + 100], [sy, sy], color=INK, lw=2)
+    ax.text(sx + 50, sy + ext * 0.012, T["scale"], ha="center", va="bottom", fontsize=8, color=INK)
+    ax.apply_aspect()
+    pos = ax.get_position()  # colourbar right under the drawn course
+    cax = fig.add_axes([pos.x0 + pos.width * 0.2, max(0.07, pos.y0 - 0.035), pos.width * 0.6, 0.018])
+    cb = fig.colorbar(lc, cax=cax, orientation="horizontal")
+    cb.set_label(T["speed_kmh"], fontsize=8.5)
+    cb.outline.set_visible(False)
+
+    if corners:
+        tx0, tx1, top = 0.69, 0.965, 0.86
+        fig.text(tx0, top, T["corner_tbl"], fontsize=11.5, weight="bold", color=INK, va="center")
+        fig.add_artist(Rectangle((tx0 - 0.008, top - 0.022), 0.005, 0.044, transform=fig.transFigure, fc=INK, ec="none"))
+        cmp_v = None
+        if cmp is not None:
+            scale = ch["s"][-1] / cmp["s"][-1]
+            cs = cmp["s"] * scale
+            cmp_v = [float(cmp["speed"][(cs > s - 40) & (cs < s + 40)].min()) if np.any((cs > s - 40) & (cs < s + 40))
+                     else np.nan for _, s, _ in corners]
+        heads = [(T["corner"], tx0, "left"), (label.split(" (")[0], tx0 + 0.13, "right")]
+        if cmp_v is not None:
+            heads.append((T["cmp_short"], tx0 + 0.22, "right"))
+        rh = min(0.034, 0.70 / (len(corners) + 1))
+        y = top - 0.05
+        for h, x, ha in heads:
+            fig.text(x, y, h, fontsize=8.5, color=MUTE, ha=ha, va="center")
+        fig.add_artist(Line2D([tx0, tx1], [y - rh / 2] * 2, lw=0.8, color="#dddddd", transform=fig.transFigure))
+        for n, (_, _, v) in enumerate(corners, start=1):
+            y -= rh
+            fig.text(tx0 + 0.012, y, str(n), fontsize=8.5, ha="center", va="center", color=INK,
+                     bbox=dict(boxstyle="square,pad=0.2", fc="white", ec="#555555", lw=0.7))
+            fig.text(tx0 + 0.13, y, f"{v:.0f} km/h", fontsize=9.5, ha="right", va="center", color=INK)
+            if cmp_v is not None and np.isfinite(cmp_v[n - 1]):
+                d = cmp_v[n - 1] - v
+                fig.text(tx0 + 0.22, y, f"{cmp_v[n - 1]:.0f}", fontsize=9.5, ha="right", va="center", color=INK)
+                fig.text(tx0 + 0.235, y, f"({d:+.0f})", fontsize=8.5, ha="left", va="center",
+                         color=RED if abs(d) >= 3 else MUTE)
+            fig.add_artist(Line2D([tx0, tx1], [y - rh / 2] * 2, lw=0.5, color="#e6e6e6", transform=fig.transFigure))
+    _note(fig, T["map_note"])
     pdf.savefig(fig)
     plt.close(fig)
 
 
-def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None):
+def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, no=2):
+    corners = find_corners(ref) if corners is None else corners
     has_thr = "throttle" in ref
     n = 1 + (cmp is not None) + has_thr
     ratios = [3] + [1.4] * (n - 1)
-    fig, axes = plt.subplots(n, 1, figsize=A4_LANDSCAPE, sharex=True, gridspec_kw={"height_ratios": ratios})
-    axes = np.atleast_1d(axes)
-    a = axes[0]
-    a.plot(ref["s"], ref["speed"], color=BEST_COLOR, label=ref_label)
+    take = None
     if cmp is not None:
-        a.plot(cmp["s"] * ref["s"][-1] / cmp["s"][-1], cmp["speed"], color=CMP_COLOR, label=cmp_label)
+        take = T["take_gap"].format(d=cmp["t"][-1] - ref["t"][-1])
+    fig = plt.figure(figsize=A4_LANDSCAPE)
+    _header(fig, no, T["speed_title"], take or T["take_nocmp"])
+    gs = fig.add_gridspec(n, 1, height_ratios=ratios, left=0.085, right=0.97, top=0.84, bottom=0.12, hspace=0.25)
+    axes = [fig.add_subplot(gs[0])]
+    for k in range(1, n):
+        axes.append(fig.add_subplot(gs[k], sharex=axes[0]))
+    scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
+    off = throttle_off_points(ref)
+
+    a = axes[0]
+    a.plot(ref["s"], ref["speed"], color=BEST_COLOR, lw=1.8, label=ref_label)
+    if cmp is not None:
+        a.plot(cmp["s"] * scale, cmp["speed"], color=CMP_COLOR, lw=1.4, label=cmp_label)
+    for k, (i, s, v) in enumerate(corners, start=1):
+        a.text(min(s, ref["s"][-1] * 0.985), v - 4, f"{v:.0f}", ha="center", va="top", fontsize=7.5, color=BEST_COLOR, weight="bold")
     a.set_ylabel(T["speed_kmh"])
-    a.set_title(T["speed_title"])
-    a.legend(loc="lower right")
-    a.grid(alpha=0.3)
+    lo = min(np.nanmin(ref["speed"]), np.nanmin(cmp["speed"]) if cmp is not None else np.inf)
+    a.set_ylim(lo - 12, a.get_ylim()[1])
+    _corner_ticks(a, corners)
+    a.legend(loc="lower left", bbox_to_anchor=(0.0, 1.04), ncol=2)
     k = 1
     if cmp is not None:
         s, dt = time_delta(ref, cmp)
-        axes[k].plot(s, dt, color=CMP_COLOR, label=f"{cmp_label} − {ref_label}")
-        axes[k].axhline(0, color="#888", lw=0.8)
-        axes[k].set_ylabel(T["delta"])
+        axes[k].plot(s, dt, color=CMP_COLOR, lw=1.4, label=f"{cmp_label} − {ref_label}  {T['delta_leg']}")
+        axes[k].fill_between(s, 0, dt, where=dt > 0, color=RED, alpha=0.10, lw=0)
+        axes[k].axhline(0, color="#888888", lw=0.8)
+        axes[k].set_ylabel(T["delta"], fontsize=9)
         axes[k].legend(loc="upper left")
-        axes[k].grid(alpha=0.3)
+        _corner_ticks(axes[k], corners, top=False)
         k += 1
     if has_thr:
-        axes[k].plot(ref["s"], ref["throttle"], color=BEST_COLOR, label=ref_label)
+        t = axes[k]
+        t.plot(ref["s"], ref["throttle"], color=BEST_COLOR, lw=1.4, label=ref_label)
         if cmp is not None and "throttle" in cmp:
-            axes[k].plot(cmp["s"] * ref["s"][-1] / cmp["s"][-1], cmp["throttle"], color=CMP_COLOR, label=cmp_label)
-        axes[k].set_ylabel(T["throttle"])
-        axes[k].set_ylim(-5, 105)
-        axes[k].legend(loc="lower right")
-        axes[k].grid(alpha=0.3)
+            t.plot(cmp["s"] * scale, cmp["throttle"], color=CMP_COLOR, lw=1.1, label=cmp_label)
+        if len(off):
+            t.plot(ref["s"][off], np.full(len(off), 103), "v", color=RED, ms=6, clip_on=False,
+                   label=T["off"].format(lvl=OFF_LEVEL))
+        t.set_ylabel(T["throttle"], fontsize=9)
+        t.set_ylim(-5, 108)
+        if len(off):  # colours are in the top legend; here only the marker
+            t.legend(handles=t.get_lines()[-1:], loc="lower right", bbox_to_anchor=(1.0, 1.0), fontsize=8)
+        _corner_ticks(t, corners, top=False)
+    for x in axes[:-1]:
+        x.tick_params(labelbottom=False)
     axes[-1].set_xlabel(T["dist"])
-    fig.tight_layout()
+    axes[0].set_xlim(0, ref["s"][-1])
+    _note(fig, T["speed_note"])
     pdf.savefig(fig)
     plt.close(fig)
 
 
-def _page_gg_laptimes(pdf, T, ch, laps):
-    fig, (a, b) = plt.subplots(1, 2, figsize=A4_LANDSCAPE)
-    sc = a.scatter(ch["ay"], ch["ax"], c=ch["speed"], cmap="turbo", s=6)
+def _page_gg_laptimes(pdf, T, ch, laps, no=3):
+    fig = plt.figure(figsize=A4_LANDSCAPE)
+    _header(fig, no, T["gg_title"],
+            T["gg_take"].format(lat=float(np.abs(ch["ay"]).max()), dec=float(-ch["ax"].min())))
+    a = fig.add_axes([0.06, 0.20, 0.40, 0.64])
+    sc = a.scatter(ch["ay"], ch["ax"], c=ch["speed"], cmap="turbo", s=7, lw=0)
     lim = max(1.0, float(np.ceil(max(np.abs(ch["ay"]).max(), np.abs(ch["ax"]).max()) * 4) / 4))
+    for r in np.arange(0.5, lim + 0.01, 0.5):
+        a.add_patch(plt.Circle((0, 0), r, fill=False, ls=":", lw=0.7, color="#999999"))
+        a.text(r * 0.707, r * 0.707, f"{r:.1f}G", fontsize=7, color="#888888")
     a.set_xlim(-lim, lim)
     a.set_ylim(-lim, lim)
     a.set_aspect("equal")
-    a.axhline(0, color="#888", lw=0.8)
-    a.axvline(0, color="#888", lw=0.8)
+    a.axhline(0, color="#888888", lw=0.8)
+    a.axvline(0, color="#888888", lw=0.8)
     a.set_xlabel(T["lat_axis"])
-    a.set_ylabel(T["long_axis"])
-    a.set_title(T["gg"])
-    a.grid(alpha=0.3)
-    fig.colorbar(sc, ax=a, label=T["speed_kmh"], shrink=0.7)
+    a.set_ylabel(T["long_axis"], fontsize=9)
+    a.set_title(T["gg"], loc="left", weight="bold")
+    cax = fig.add_axes([0.12, 0.09, 0.28, 0.016])
+    cb = fig.colorbar(sc, cax=cax, orientation="horizontal")
+    cb.set_label(T["speed_kmh"], fontsize=8.5)
+    cb.outline.set_visible(False)
+
+    b = fig.add_axes([0.56, 0.18, 0.41, 0.66])
     if laps:
+        best = best_lap(laps)
         nos = [l["no"] for l in laps]
         times = [l["time"] for l in laps]
-        colors = [BEST_COLOR if l["valid"] else "#BBBBBB" for l in laps]
-        b.bar(range(len(laps)), times, color=colors)
+        colors = [BEST_COLOR if l["valid"] else "#d0d0d0" for l in laps]
+        b.bar(range(len(laps)), times, color=colors, width=0.7)
         b.set_xticks(range(len(laps)))
         b.set_xticklabels(nos, fontsize=8)
         valid_t = [l["time"] for l in laps if l["valid"]]
         if valid_t:
-            b.set_ylim(min(valid_t) * 0.97, max(times) * 1.02)
+            b.set_ylim(min(valid_t) * 0.97, max(times) * 1.03)
+        if best is not None:
+            bi = nos.index(best["no"])
+            b.annotate(f"{T['best_mark']} {fmt_time(best['time'])}", xy=(bi, best["time"]),
+                       xytext=(0, 14), textcoords="offset points", ha="center", fontsize=9, color=RED, weight="bold",
+                       arrowprops=dict(arrowstyle="-", color=RED, lw=0.8))
         b.set_xlabel(T["lap"])
         b.set_ylabel(T["sec"])
-        b.set_title(T["laptimes"])
-        b.bar([0], [0], color=BEST_COLOR, label=T["valid"])
-        b.bar([0], [0], color="#BBBBBB", label=T["invalid"])
-        b.legend(loc="upper right")
-        b.grid(alpha=0.3, axis="y")
+        b.set_title(T["laptimes"], loc="left", weight="bold")
+        b.legend(handles=[Rectangle((0, 0), 1, 1, color=BEST_COLOR), Rectangle((0, 0), 1, 1, color="#d0d0d0")],
+                 labels=[T["valid"], T["invalid"]], loc="upper right", ncol=2)
+        b.grid(False, axis="x")
     else:
         b.axis("off")
-    fig.text(0.05, 0.03, T["g_note"], fontsize=9, color="#555")
-    fig.tight_layout(rect=(0, 0.05, 1, 1))
+    _note(fig, T["g_note"])
     pdf.savefig(fig)
     plt.close(fig)
 
@@ -233,6 +496,11 @@ class PngSink:
 
 
 def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False):
+    with matplotlib.rc_context(STYLE):
+        _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no, teacher, no_compare)
+
+
+def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False):
     """Write the pages to `pdf` (PdfPages or PngSink).
 
     main_no    : lap number to treat as the main lap (default: the best lap)
@@ -245,7 +513,8 @@ def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher
     if best is None:
         ch = lap_channels(df, 0, len(df) - 1, origin)
         fig = plt.figure(figsize=A4_LANDSCAPE)
-        fig.text(0.05, 0.5, T["nolaps"], fontsize=12, wrap=True)
+        _header(fig, "!", T["nolaps_title"])
+        fig.text(0.05, 0.6, T["nolaps"], fontsize=12, wrap=True)
         pdf.savefig(fig)
         plt.close(fig)
         _page_map(pdf, T, ch, T["whole"])
@@ -260,7 +529,6 @@ def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher
     o = origin if origin is not None else (df.lat.values[main["i0"]], df.lon.values[main["i0"]])
     ref = lap_channels(df, main["i0"], main["i1"], o)
     ref_label = f"{T['lap']} {main['no']} ({fmt_time(main['time'])})"
-    _page_map(pdf, T, ref, ref_label)
     cmp = cmp_label = None
     if teacher is not None:
         tl = teacher["lap"]
@@ -271,7 +539,9 @@ def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher
         if cmp_lap is not None:
             cmp = lap_channels(df, cmp_lap["i0"], cmp_lap["i1"], o)
             cmp_label = f"{T['lap']} {cmp_lap['no']} ({fmt_time(cmp_lap['time'])})"
-    _page_speed(pdf, T, ref, ref_label, cmp, cmp_label)
+    corners = find_corners(ref)
+    _page_map(pdf, T, ref, ref_label, cmp, cmp_label, corners)
+    _page_speed(pdf, T, ref, ref_label, cmp, cmp_label, corners)
     _page_gg_laptimes(pdf, T, ref, laps)
 
 
