@@ -5,11 +5,14 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-TEXT = {".py", ".md", ".txt", ".yml", ".yaml", ".toml", ".cfg", ".csv", ""}
-SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".claude", "my_logs"}
+# Scan the whole ride-coach repository, not only analysis/ (riders/, vehicles/, web/ ... are published too).
+REPO = ROOT.parent if (ROOT.parent / "vehicles").is_dir() else ROOT
+TEXT = {".py", ".md", ".txt", ".yml", ".yaml", ".toml", ".cfg", ".csv", ".json", ".js", ".html",
+        ".webmanifest", ""}
+SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".claude", "my_logs", "node_modules"}
 
 PATTERNS = {
-    "home path": r"/home/[a-z]|/Users/[A-Za-z]|C:\\Users\\",
+    "home path": r"/home/(?!pyodide\b)[a-z]|/Users/[A-Za-z]|C:\\Users\\",
     "vault path": r"06_Private|01_Projects|ObsidianVault",
     "api key": r"sk-ant-|sk-proj-|AKIA[0-9A-Z]{8}|AIza[0-9A-Za-z_-]{20}|gh[pousr]_[0-9A-Za-z]{20}|GOCSPX-",
     "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
@@ -19,11 +22,18 @@ PATTERNS = {
 
 
 def files():
-    for p in ROOT.rglob("*"):
+    for p in REPO.rglob("*"):
         if p.name == "test_no_leak.py":  # this file lists the patterns themselves
             continue
-        if p.is_file() and not SKIP_DIRS & set(p.relative_to(ROOT).parts) and p.suffix in TEXT:
+        if p.is_file() and not SKIP_DIRS & set(p.relative_to(REPO).parts) and p.suffix in TEXT:
             yield p
+
+
+def test_scans_the_whole_repository():
+    scanned = {p.relative_to(REPO).parts[0] for p in files()}
+    assert "ride_report" in scanned or "analysis" in scanned
+    if REPO != ROOT:
+        assert {"analysis", "vehicles", "riders"} <= scanned
 
 
 def test_no_private_strings():
@@ -32,7 +42,7 @@ def test_no_private_strings():
         text = p.read_text(encoding="utf-8", errors="ignore")
         for name, pat in PATTERNS.items():
             for m in re.finditer(pat, text):
-                hits.append(f"{p.relative_to(ROOT)}: {name}: {m.group(0)}")
+                hits.append(f"{p.relative_to(REPO)}: {name}: {m.group(0)}")
     assert not hits, "\n".join(hits)
 
 

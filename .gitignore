@@ -7,3 +7,7 @@ __pycache__/
 *_dlogLap*
 my_logs/
 .env
+# Claude Code の管理ファイル・自分の走行レポートも入れない
+.claude/
+*_report.pdf
+!analysis/docs/sample_report.pdf

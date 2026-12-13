@@ -70,6 +70,8 @@ def best_lap(laps):
 def compare_lap(laps, best, compare_no=None):
     """The lap to compare with the best lap: `compare_no`, or the 2nd fastest valid lap."""
     if best is None:
+        if compare_no is not None:  # do not drop the option silently
+            raise ValueError(f"--compare {compare_no}: no valid lap to compare with (check --gate / --radius)")
         return None
     if compare_no is None:
         others = sorted((l for l in laps if l.get("valid") and l["no"] != best["no"]), key=lambda l: l["time"])

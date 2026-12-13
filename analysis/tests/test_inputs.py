@@ -71,6 +71,34 @@ def test_text_in_numeric_columns(tmp_path):
     assert len(d) == n - 1 and d.lat.dtype.kind == "f"
 
 
+def test_missing_columns_is_a_clear_error(tmp_path):
+    p = tmp_path / "nolon.csv"
+    pd.DataFrame({"time": np.arange(20) * 0.1, "lat": 0.001 + np.arange(20) * 1e-5}).to_csv(p, index=False)
+    with pytest.raises(ValueError, match="required columns not found: lon"):
+        load_log(p)
+
+
+def test_rows_out_of_time_order_are_sorted(tmp_path):
+    n = 30
+    df = pd.DataFrame({"time": np.arange(n) * 0.1, "lat": 0.001 + np.arange(n) * 1e-5, "lon": np.full(n, 0.001)})
+    p = tmp_path / "rev.csv"
+    df.iloc[::-1].to_csv(p, index=False)  # written newest first
+    d = load_log(p)
+    assert d.t.is_monotonic_increasing and d.t.iloc[0] == 0
+    assert d.lat.iloc[0] == pytest.approx(0.001)  # the earliest row comes first
+
+
+def test_compare_without_valid_laps_is_an_error(sample, tmp_path, capsys):
+    df = load_log(sample)
+    assert compare_lap([], None) is None  # no laps and no --compare: nothing to compare, no error
+    with pytest.raises(ValueError, match="no valid lap"):
+        compare_lap(laps_by_gate(df, (0.01, 0.01)), None, 2)
+    out = tmp_path / "r.pdf"
+    assert main([str(sample), "--gate", "0.01,0.01", "--compare", "2", "--lang", "en", "-o", str(out)]) == 2
+    assert not out.exists()
+    assert "no valid lap" in capsys.readouterr().err
+
+
 def test_valid_lap_bounds():
     laps = [{"no": i, "time": t} for i, t in enumerate([60, 61, 62, 60.5, 80, 30])]
     _mark_valid(laps, 1.15)
