@@ -146,7 +146,10 @@ def analyze(csv_text, options_json):
         kw["teacher"] = {"df": tdf, "lap": tbest, "label": t.get("label", "")}
         cmp_desc = f"教師データ {t.get('label', '')} のベスト {fmt_time(tbest['time'])}"
     title = o.get("title") or ("走行レポート" if lang == "ja" else "Ride report")
-    pages = render_pngs(df, laps, title, lang, compare_no, origin, **kw)
+    fmt = o.get("image_format", "png")
+    if fmt not in ("png", "svg"):
+        raise ValueError(f"image_format: {fmt}")
+    pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, **kw)
     pdf_b64 = None
     if o.get("pdf"):
         with tempfile.TemporaryDirectory() as d:
@@ -155,6 +158,7 @@ def analyze(csv_text, options_json):
             pdf_b64 = base64.b64encode(p.read_bytes()).decode()
     return json.dumps({
         "pages": [base64.b64encode(b).decode() for b in pages],
+        "image_format": fmt,
         "pdf": pdf_b64,
         "text": summary_text(df, laps, vehicle, rider, main, cmp_desc),
         "main_no": main["no"] if main else None,

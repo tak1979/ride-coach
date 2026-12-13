@@ -213,15 +213,19 @@ def _page_gg_laptimes(pdf, T, ch, laps):
 
 
 class PngSink:
-    """Stands in for PdfPages: keeps every page as PNG bytes (used by the browser version)."""
+    """Stands in for PdfPages: keeps every page as image bytes (used by the browser version).
 
-    def __init__(self, dpi=110):
+    fmt "svg" draws without matplotlib's Agg rasteriser (on iPhone the PNG pages lost their lines and text).
+    """
+
+    def __init__(self, dpi=110, fmt="png"):
         self.dpi = dpi
+        self.fmt = fmt
         self.pages = []
 
     def savefig(self, fig):
         buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=self.dpi)
+        fig.savefig(buf, format=self.fmt, dpi=self.dpi)
         self.pages.append(buf.getvalue())
 
 
@@ -273,7 +277,7 @@ def build_report(df, laps, out_path, title, lang="ja", compare_no=None, origin=N
         _build(pdf, df, laps, title, lang, compare_no, origin, **kw)
 
 
-def render_pngs(df, laps, title, lang="ja", compare_no=None, origin=None, dpi=110, **kw):
-    sink = PngSink(dpi)
+def render_pngs(df, laps, title, lang="ja", compare_no=None, origin=None, dpi=110, fmt="png", **kw):
+    sink = PngSink(dpi, fmt)
     _build(sink, df, laps, title, lang, compare_no, origin, **kw)
     return sink.pages

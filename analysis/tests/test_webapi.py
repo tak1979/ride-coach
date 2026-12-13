@@ -38,6 +38,15 @@ def test_four_png_pages_and_text():
     assert "κ" in r["text"] and "0.48" in r["text"] and "周回表" in r["text"]
 
 
+def test_svg_pages_for_the_phone():
+    r = run(image_format="svg")
+    assert r["image_format"] == "svg" and len(r["pages"]) == 4
+    svg = base64.b64decode(r["pages"][2]).decode()
+    assert svg.lstrip().startswith("<?xml") and "<svg" in svg and "<path" in svg
+    with pytest.raises(ValueError):
+        run(image_format="gif")
+
+
 def test_pdf_on_request():
     r = run(pdf=True)
     assert base64.b64decode(r["pdf"])[:4] == b"%PDF"

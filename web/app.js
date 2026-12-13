@@ -260,7 +260,7 @@ async function runAnalysis(withPdf) {
   if (!run || !S.ready) return;
   await saveSettings();
   const st = run.settings;
-  const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: st.mainNo, compare: st.compare, pdf: !!withPdf };
+  const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: st.mainNo, compare: st.compare, pdf: !!withPdf, image_format: "svg" };
   if (st.compare.kind === "teacher") {
     const t = S.runs.find((r) => r.id === S.teacherId);
     if (!t) { alert("教師データが選ばれていません"); return; }
@@ -288,7 +288,7 @@ function showResult(res) {
   box.innerHTML = "";
   res.pages.forEach((b64, i) => {
     const img = document.createElement("img");
-    img.src = "data:image/png;base64," + b64;
+    img.src = `data:image/${res.image_format === "svg" ? "svg+xml" : "png"};base64,` + b64;
     img.alt = `レポート ${i + 1} ページ`;
     img.onclick = () => openViewer(img.src);
     box.appendChild(img);
