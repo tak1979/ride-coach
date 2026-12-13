@@ -76,6 +76,20 @@ def test_throttle_open_ignores_a_short_blip_and_sector_gaps_add_up():
     assert abs(sum(g[2] for g in gaps) - total) < 1e-6 and all(g[2] > 0 for g in gaps)
 
 
+def test_lateral_g_landmarks():
+    from ride_report.report import corner_rows
+
+    ch = _lap([(0, 135), (150, 140), (300, 70), (500, 140), (1200, 135)])
+    s = ch["s"]
+    ch["throttle"] = np.where((s > 200) & (s < 320), 0.0, 100.0)  # closed at 200 m, open at 320 m
+    # lateral G: rises from 240 m, peaks 1.2 G at 300 m, still 0.9 G at 320 m, gone by 400 m
+    ch["ay"] = np.interp(s, [0, 240, 300, 320, 400, 1200], [0, 0, 1.2, 0.9, 0, 0])
+    r = corner_rows(ch)[0]
+    assert abs(r["peak_s"] - 300) < 3 and abs(r["peak_g"] - 1.2) < 0.01
+    assert 255 < r["lean_s"] < 270  # 40% of the peak (0.48 G) is passed at 264 m
+    assert abs(r["open_ratio"] - 0.75) < 0.05  # 0.9 G of 1.2 G when the throttle opens
+
+
 def test_no_corners_no_callouts():
     ch = _lap([(0, 100), (1200, 100)])
     assert find_corners(ch) == []

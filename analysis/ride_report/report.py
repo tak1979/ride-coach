@@ -72,6 +72,15 @@ TEXT = {
         "gap_lbl": "+{d:.2f}", "valid_gap": "有効な周（数字＝ベストとの差 [秒]）", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
         "nolaps": "周回を分けられませんでした。--gate でスタート/フィニッシュ地点を指定してください。ログ全体を1本として描きます。",
         "nolaps_title": "周回を分けられませんでした",
+        "tg_title": "アクセル開度と横G（距離ごと）", "tg_take": "開け始めの横G＝ピークの {p:.0f}%（中央値）",
+        "abs_lat": "横Gの大きさ [G]", "on_mark": "開け始めた位置（10%以上が0.5秒続く）",
+        "peak_mark": "横Gのピーク", "lean_mark": "倒し込み開始（推定）",
+        "tg_note": "横G は GPS から計算した推定値（約 0.5 秒の平滑化で数 m 遅れ、ピークは実際より小さめ）。倒し込み開始＝横G がピークの {p}% を"
+                   "超え始めた点（推定）。開け始めの横G がピークに近いほど、バイクを寝かせたまま（横G を保ったまま）アクセルを開けています",
+        "cz_title": "コーナーごとの横Gとアクセル", "cz_take": "横Gを保ったまま開けられているか",
+        "cz_panel": "コーナー {n}（最低速 {v:.0f} km/h）", "cz_x": "最低速の点からの距離 [m]",
+        "cz_off_peak": "閉じてから横Gピークまで {d:.0f} m", "cz_open": "開け始めの横G＝ピークの {p:.0f}%",
+        "cz_fill": "塗り＝アクセル開度（右の軸）",
         "whole": "ログ全体", "teacher": "教師",
         "g_note": "G は GPS の位置と速度から計算した推定値です（約 0.5 秒の平滑化のため、実際より小さめに出ます）",
     },
@@ -102,6 +111,16 @@ TEXT = {
         "gap_lbl": "+{d:.2f}", "valid_gap": "Valid laps (number = gap to best [s])", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
         "nolaps": "Could not split into laps. Give the start/finish point with --gate. The whole log is drawn as one run.",
         "nolaps_title": "Could not split into laps",
+        "tg_title": "Throttle and lateral G by distance", "tg_take": "Lateral G at throttle-open = {p:.0f}% of peak (median)",
+        "abs_lat": "Lateral G (size) [G]", "on_mark": "Throttle opens (>=10% for 0.5 s)",
+        "peak_mark": "Lateral G peak", "lean_mark": "Lean-in start (estimate)",
+        "tg_note": "Lateral G is estimated from GPS (about 0.5 s smoothing: a few metres late, peaks read low). Lean-in start = where lateral G "
+                   "passes {p}% of the corner's peak (estimate). The closer the lateral G at throttle-open is to the peak, the more the "
+                   "rider opens the throttle while still leaned over",
+        "cz_title": "Lateral G and throttle per corner", "cz_take": "Opening the throttle while keeping the lateral G?",
+        "cz_panel": "Corner {n} (min {v:.0f} km/h)", "cz_x": "Distance from the slowest point [m]",
+        "cz_off_peak": "Close -> G peak {d:.0f} m", "cz_open": "Lateral G at open = {p:.0f}% of peak",
+        "cz_fill": "Shaded = throttle (right axis)",
         "whole": "Whole log", "teacher": "Teacher",
         "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
     },
@@ -524,6 +543,142 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     plt.close(fig)
 
 
+OPEN_COLOR = "#2E8B57"   # throttle opens again
+LEAN_COLOR = "#7A4FA0"   # lean-in start (estimate)
+
+
+def _abs_g(ch):
+    return np.abs(ch["ay"])
+
+
+def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3):
+    """Whole lap: throttle and |lateral G| on the same distance axis, with the corner landmarks."""
+    fig = plt.figure(figsize=A4_LANDSCAPE)
+    ratios = [r["open_ratio"] for r in rows if r.get("open_ratio") is not None]
+    take = T["tg_take"].format(p=100 * float(np.median(ratios))) if ratios else None
+    _header(fig, no, T["tg_title"], take)
+    gs = fig.add_gridspec(2, 1, height_ratios=[1, 1.25], left=0.085, right=0.97, top=0.84, bottom=0.12, hspace=0.22)
+    th = fig.add_subplot(gs[0])
+    g = fig.add_subplot(gs[1], sharex=th)
+    scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
+    if "throttle" in ref:
+        th.plot(ref["s"], ref["throttle"], color=BEST_COLOR, lw=1.5, label=ref_label)
+        if cmp is not None and "throttle" in cmp:
+            th.plot(cmp["s"] * scale, cmp["throttle"], color=CMP_COLOR, lw=1.1, label=cmp_label)
+    g.plot(ref["s"], _abs_g(ref), color=BEST_COLOR, lw=1.5, label=ref_label)
+    if cmp is not None:
+        g.plot(cmp["s"] * scale, _abs_g(cmp), color=CMP_COLOR, lw=1.1, label=cmp_label)
+    marks = []
+    off = [r["off_s"] for r in rows if r.get("off_s") is not None and r["off_s"] >= 0]
+    on = [r["on_s"] for r in rows if r.get("on_s") is not None]
+    if off and "throttle" in ref:
+        marks.append(th.plot(off, np.full(len(off), 104), "v", color=RED, ms=6, clip_on=False,
+                             label=T["off"].format(lvl=OFF_LEVEL))[0])
+    if on and "throttle" in ref:
+        marks.append(th.plot(on, np.interp(on, ref["s"], ref["throttle"]), "D", color=OPEN_COLOR, ms=5,
+                             label=T["on_mark"])[0])
+    pk = [(r["peak_s"], r["peak_g"]) for r in rows if "peak_s" in r]
+    if pk:
+        g.plot(*zip(*pk), "o", color=RED, ms=5, zorder=5, label=T["peak_mark"])
+    ln = [r["lean_s"] for r in rows if "lean_s" in r]
+    if ln:
+        g.plot(ln, np.interp(ln, ref["s"], _abs_g(ref)), "|", color=LEAN_COLOR, ms=14, mew=2, zorder=5,
+               label=T["lean_mark"])
+    th.set_ylabel(T["throttle"], fontsize=9)
+    th.set_ylim(-5, 108)
+    g.set_ylabel(T["abs_lat"], fontsize=9)
+    g.set_ylim(0, max(0.5, float(_abs_g(ref).max()) * 1.15))
+    _corner_ticks(th, corners)
+    _corner_ticks(g, corners, top=False)
+    laps_leg = th.legend(handles=g.get_lines()[:2 if cmp is not None else 1], loc="lower left",
+                         bbox_to_anchor=(0.0, 1.06), ncol=2)
+    if marks:
+        th.add_artist(laps_leg)
+        th.legend(handles=marks, loc="lower right", bbox_to_anchor=(1.0, 1.06), ncol=2, fontsize=8)
+    g.legend(handles=[h for h in g.get_lines() if h.get_label() in (T["peak_mark"], T["lean_mark"])],
+             loc="upper right", ncol=2, fontsize=8)
+    th.tick_params(labelbottom=False)
+    g.set_xlabel(T["dist"])
+    th.set_xlim(0, ref["s"][-1])
+    _note(fig, T["tg_note"].format(p=int(LEAN_SHARE * 100)))
+    pdf.savefig(fig)
+    plt.close(fig)
+
+
+def _page_corners(pdf, T, ref, ref_label, cmp, cmp_label, rows, no=4, back=150.0, ahead=110.0):
+    """One small panel per corner: |lateral G| (line) and throttle (shaded), distance from the slowest point."""
+    rows = rows[:8]
+    if not rows:
+        return
+    fig = plt.figure(figsize=A4_LANDSCAPE)
+    _header(fig, no, T["cz_title"], T["cz_take"])
+    ncol = min(4, len(rows))
+    nrow = int(np.ceil(len(rows) / ncol))
+    gs = fig.add_gridspec(nrow, ncol, left=0.06, right=0.94, top=0.76 if nrow == 1 else 0.78, bottom=0.13,
+                          wspace=0.35, hspace=0.75)
+    scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
+    gmax = max(0.5, float(_abs_g(ref).max()) * 1.15)
+    laps = [(ref, ref["s"], BEST_COLOR, ref_label)]
+    if cmp is not None:
+        laps.append((cmp, cmp["s"] * scale, CMP_COLOR, cmp_label))
+    for k, r in enumerate(rows):
+        ax = fig.add_subplot(gs[k // ncol, k % ncol])
+        tx = ax.twinx()
+        for ch, s, col, _ in laps:
+            x = s - r["s"]
+            m = (x >= -back) & (x <= ahead)
+            ax.plot(x[m], _abs_g(ch)[m], color=col, lw=1.4, zorder=3)
+            if "throttle" in ch:
+                if ch is ref:
+                    tx.fill_between(x[m], 0, ch["throttle"][m], color=col, alpha=0.12, lw=0)
+                tx.plot(x[m], ch["throttle"][m], color=col, lw=0.7, alpha=0.7)
+        if r.get("off_s") is not None and -back <= r["off_s"] - r["s"] <= ahead:
+            tx.plot(r["off_s"] - r["s"], 103, "v", color=RED, ms=5)
+        if r.get("lean_s") is not None:
+            ax.axvline(r["lean_s"] - r["s"], color=LEAN_COLOR, lw=1.0, ls="--")
+        if r.get("peak_s") is not None:
+            ax.plot(r["peak_s"] - r["s"], r["peak_g"], "o", color=RED, ms=4.5, zorder=5)
+        if r.get("on_s") is not None:
+            tx.plot(r["on_s"] - r["s"], np.interp(r["on_s"], ref["s"], ref["throttle"]), "D", color=OPEN_COLOR,
+                    ms=4.5, zorder=6)
+        ax.axvline(0, color="#999999", lw=0.7, ls=":")
+        ax.set_xlim(-back, ahead)
+        ax.set_ylim(0, gmax)
+        tx.set_ylim(0, 108)
+        tx.grid(False)
+        tx.spines["right"].set_visible(True)
+        ax.annotate(T["cz_panel"].format(n=r["n"], v=r["vmin"]), (0, 1), xycoords="axes fraction", xytext=(0, 24),
+                    textcoords="offset points", fontsize=9.5, weight="bold", color=INK, va="bottom")
+        info = []
+        if r.get("off_s") is not None and r.get("peak_s") is not None:
+            info.append(T["cz_off_peak"].format(d=r["peak_s"] - r["off_s"]))
+        if r.get("open_ratio") is not None:
+            info.append(T["cz_open"].format(p=100 * r["open_ratio"]))
+        if info:
+            ax.annotate("\n".join(info), (0, 1), xycoords="axes fraction", xytext=(0, 3), textcoords="offset points",
+                        fontsize=7.5, va="bottom", color=MUTE)
+        ax.tick_params(labelsize=7.5)
+        tx.tick_params(labelsize=7.5)
+        if k % ncol == 0:
+            ax.set_ylabel(T["abs_lat"], fontsize=8)
+        if k % ncol == ncol - 1 or k == len(rows) - 1:
+            tx.set_ylabel(T["throttle"], fontsize=8)
+        if k // ncol == nrow - 1:
+            ax.set_xlabel(T["cz_x"], fontsize=8)
+    handles = [Line2D([0], [0], color=c, lw=1.6) for _, _, c, _ in laps]
+    labels = [lb for _, _, _, lb in laps]
+    handles += [Rectangle((0, 0), 1, 1, color=BEST_COLOR, alpha=0.2),
+                Line2D([0], [0], marker="v", color=RED, lw=0, ms=6),
+                Line2D([0], [0], color=LEAN_COLOR, lw=1.0, ls="--"),
+                Line2D([0], [0], marker="o", color=RED, lw=0, ms=5),
+                Line2D([0], [0], marker="D", color=OPEN_COLOR, lw=0, ms=5)]
+    labels += [T["cz_fill"], T["off"].format(lvl=OFF_LEVEL), T["lean_mark"], T["peak_mark"], T["on_mark"]]
+    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.895), ncol=4, fontsize=8, frameon=False)
+    _note(fig, T["tg_note"].format(p=int(LEAN_SHARE * 100)))
+    pdf.savefig(fig)
+    plt.close(fig)
+
+
 class PngSink:
     """Stands in for PdfPages: keeps every page as image bytes (used by the browser version).
 
@@ -622,6 +777,38 @@ def sector_time_gaps(ref, cmp, corners):
     return [(names[k], names[k + 1], float(at[k + 1] - at[k])) for k in range(len(cuts) - 1)]
 
 
+LEAN_SHARE = 0.4   # lean-in starts where |lateral G| rises past this share of the corner's peak
+
+
+def _corner_g(ch, i, off_s, on_s, back_m=150.0, ahead_m=120.0):
+    """Lateral-G landmarks of one corner: dict(lean_s, peak_s, peak_g, open_g, open_ratio).
+
+    peak : the largest |lateral G| from the throttle close (or back_m before the slowest point i) to
+           ahead_m after it.
+    lean : the start of the lean-in, estimated as the last point before the peak where |lateral G| is
+           still below LEAN_SHARE of the peak (GPS lateral G is smoothed over about 0.5 s, so this is late
+           by a few metres; treat it as an estimate).
+    open : |lateral G| where the throttle opens again, and its share of the peak.
+    """
+    if ch.get("ay") is None:
+        return {}
+    s, ay = ch["s"], np.abs(ch["ay"])
+    a = int(np.searchsorted(s, off_s if off_s is not None and off_s > 0 else max(0.0, s[i] - back_m)))
+    b = int(np.searchsorted(s, s[i] + ahead_m))
+    if b - a < 3:
+        return {}
+    p = a + int(np.argmax(ay[a:b]))
+    peak = float(ay[p])
+    out = {"peak_s": float(s[p]), "peak_g": peak}
+    below = np.flatnonzero(ay[a:p] < LEAN_SHARE * peak)
+    if len(below):
+        out["lean_s"] = float(s[min(a + int(below[-1]) + 1, p)])
+    if on_s is not None and peak > 0:
+        g = float(np.interp(on_s, s, ay))
+        out["open_g"], out["open_ratio"] = g, g / peak
+    return out
+
+
 def corner_rows(ref, cmp=None, window_m=40.0):
     """One row per corner of the main lap, for the AI text.
 
@@ -635,8 +822,10 @@ def corner_rows(ref, cmp=None, window_m=40.0):
     for n, (i, s, v) in enumerate(find_corners(ref), start=1):
         off = _throttle_off_before(ref, i)
         on = _throttle_on_after(ref, i, off)
-        row = {"n": n, "s": s, "vmin": v, "off_s": off, "off_m": float(s - off) if off is not None else None,
+        row = {"n": n, "i": i, "s": s, "vmin": v, "off_s": off,
+               "off_m": float(s - off) if off is not None else None,
                "on_s": on, "on_m": float(on - s) if on is not None else None}
+        row.update(_corner_g(ref, i, off, on))
         if cmp is not None:
             cs = cmp["s"] * scale
             m = (cs > s - window_m) & (cs < s + window_m)
@@ -649,6 +838,7 @@ def corner_rows(ref, cmp=None, window_m=40.0):
                 row["cmp_off_m"] = float(cs[k] - off_k) if off_k is not None else None
                 on_k = _throttle_on_after(cch, k, off_k)
                 row["cmp_on_s"] = on_k
+                row.update({f"cmp_{key}": val for key, val in _corner_g(cch, k, off_k, on_k).items()})
         rows.append(row)
     return rows
 
@@ -681,9 +871,12 @@ def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, t
         return
     _, ref, ref_label, cmp, cmp_label = pick_channels(T, df, laps, compare_no, origin, main_no, teacher, no_compare)
     corners = find_corners(ref)
+    rows = corner_rows(ref, cmp)
     _page_map(pdf, T, ref, ref_label, cmp, cmp_label, corners)
     _page_speed(pdf, T, ref, ref_label, cmp, cmp_label, corners)
-    _page_gg_laptimes(pdf, T, ref, laps)
+    _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows)
+    _page_corners(pdf, T, ref, ref_label, cmp, cmp_label, rows)
+    _page_gg_laptimes(pdf, T, ref, laps, no=5 if rows else 4)
 
 
 def build_report(df, laps, out_path, title, lang="ja", compare_no=None, origin=None, **kw):

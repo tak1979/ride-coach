@@ -30,9 +30,9 @@ def test_inspect_lists_laps():
     assert info["preset"] == "generic" and not info["has_rpm"]
 
 
-def test_four_png_pages_and_text():
+def test_six_png_pages_and_text():
     r = run()
-    assert len(r["pages"]) == 4
+    assert len(r["pages"]) == 6  # summary, map, speed, throttle+lateral G, corner close-ups, G-G + lap times
     assert all(base64.b64decode(p)[:4] == PNG for p in r["pages"])
     assert r["pdf"] is None
     assert "κ" in r["text"] and "0.48" in r["text"] and "周回表" in r["text"]
@@ -52,6 +52,7 @@ def test_text_has_spread_throttle_open_and_sector_gaps():
     assert "開け始めた位置" in t
     assert "区間ごとのタイム差" in t and "S/F→1" in t
     assert "## データの注意点" in t and "気になる点は見つかりませんでした" in t
+    assert "閉じてから倒し込み開始まで" in t and "閉じてから横Gピークまで" in t and "開け始めの横G（ピーク比）" in t
 
 
 def test_data_checks_flag_dead_columns_and_gaps():
@@ -66,7 +67,7 @@ def test_data_checks_flag_dead_columns_and_gaps():
 
 def test_svg_pages_for_the_phone():
     r = run(image_format="svg")
-    assert r["image_format"] == "svg" and len(r["pages"]) == 4
+    assert r["image_format"] == "svg" and len(r["pages"]) == 6
     svg = base64.b64decode(r["pages"][2]).decode()
     assert svg.lstrip().startswith("<?xml") and "<svg" in svg and "<path" in svg
     assert "<text" in svg  # labels are real text, drawn by the browser's own fonts
@@ -89,14 +90,14 @@ def test_main_lap_and_compare_choices():
     a, b = laps[1]["no"], laps[2]["no"]
     r = run(main_no=a, compare={"kind": "lap", "no": b})
     assert r["main_no"] == a and f"周 {b}" in r["text"]
-    assert len(run(compare={"kind": "none"})["pages"]) == 4
+    assert len(run(compare={"kind": "none"})["pages"]) == 6
     with pytest.raises(ValueError):
         run(main_no=999)
 
 
 def test_teacher_comparison():
     r = run(compare={"kind": "teacher"}, teacher={"csv": SAMPLE, "label": "T"})
-    assert len(r["pages"]) == 4 and "教師データ T" in r["text"]
+    assert len(r["pages"]) == 6 and "教師データ T" in r["text"]
 
 
 def drogger_csv():

@@ -17,7 +17,7 @@ from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, long_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate
 from .loader import load_log
-from .report import (TEXT, build_report, corner_rows, find_corners, pick_channels, render_pngs,
+from .report import (LEAN_SHARE, TEXT, build_report, corner_rows, find_corners, pick_channels, render_pngs,
                      sector_time_gaps, sector_top_speeds)
 
 
@@ -122,30 +122,50 @@ def _corner_section(ref, cmp, main, cmp_desc):
                    "減速の始まりを代用しています（その後のブレーキの強さ・タイミングは分かりません）。"
                    "「開け始めた位置」＝閉じた後に開度が10%以上に戻り、0.5秒以上続いた点です"
                    "（減速中の短い煽りは数えません）。最低速の点より手前ならマイナスです。")
-        out.append("コーナー | 距離 | 最低速 | アクセルを閉じた位置 | 閉じてから最低速まで | 開け始めた位置（最低速の点から）")
+        out.append(f"横G は GPS から計算した推定値（約0.5秒の平滑化で数 m 遅れ、ピークは実際より小さめ）。"
+                   f"「倒し込み開始（推定）」＝横G がそのコーナーのピークの{int(LEAN_SHARE * 100)}%を超え始めた点。"
+                   "「開け始めの横G」がピークに近いほど、バイクを寝かせて横G を保ったままアクセルを開けています"
+                   "（低いと、ラインをなぞって起こしてから開けている可能性）。")
+        out.append("コーナー | 距離 | 最低速 | アクセルを閉じた位置 | 閉じてから最低速まで | 閉じてから倒し込み開始まで"
+                   " | 閉じてから横Gピークまで | 横Gピーク | 開け始めた位置（最低速の点から） | 開け始めの横G（ピーク比）")
     else:
-        out.append("このログにはスロットルの列がないため、アクセルの位置は分かりません（最低速のみ）。")
-        out.append("コーナー | 距離 | 最低速")
+        out.append("このログにはスロットルの列がないため、アクセルの位置は分かりません（最低速と横Gのみ）。")
+        out.append("コーナー | 距離 | 最低速 | 横Gピーク")
     for r in rows:
         cells = [f"{r['n']}", f"{r['s']:.0f} m", f"{r['vmin']:.0f} km/h"]
         if has_th:
-            cells += [_pos(r["off_s"]) if r["off_s"] is not None else "-",
+            off = r["off_s"]
+            cells += [_pos(off) if off is not None else "-",
                       f"{r['off_m']:.0f} m" if r["off_m"] is not None else "-",
-                      f"{_sg(r['on_m'])} m" if r["on_m"] is not None else "-"]
+                      f"{r['lean_s'] - off:.0f} m" if off is not None and r.get("lean_s") is not None else "-",
+                      f"{r['peak_s'] - off:.0f} m" if off is not None and r.get("peak_s") is not None else "-",
+                      f"{r['peak_g']:.2f} G" if r.get("peak_g") is not None else "-",
+                      f"{_sg(r['on_m'])} m" if r["on_m"] is not None else "-",
+                      f"{r['open_g']:.2f} G（{100 * r['open_ratio']:.0f}%）" if r.get("open_ratio") is not None else "-"]
+        else:
+            cells.append(f"{r['peak_g']:.2f} G" if r.get("peak_g") is not None else "-")
         out.append(" | ".join(cells))
 
     if cmp is not None:
         out += ["", f"## 比較周との違い（比較: {cmp_desc}）",
                 "差はすべて 比較−周 " + f"{main['no']}" + "。比較周は全長を合わせて伸縮しています。"
                 + ("閉じた位置・開け始めた位置の差が＋なら、比較周のほうが先（コース上で後ろ）で操作しています。" if has_th else "")]
-        out.append("コーナー | 最低速の差" + (" | 閉じた位置の差 | 開け始めた位置の差" if has_th else ""))
+        out.append("コーナー | 最低速の差 | 横Gピークの差" + (" | 閉じた位置の差 | 閉じてから横Gピークまでの差"
+                                                      " | 開け始めた位置の差 | 開け始めの横G（ピーク比）の差" if has_th else ""))
         for r in rows:
             if "cmp_vmin" not in r:
                 continue
-            cells = [f"{r['n']}", f"{_sg(r['cmp_vmin'] - r['vmin'])} km/h"]
+            cells = [f"{r['n']}", f"{_sg(r['cmp_vmin'] - r['vmin'])} km/h",
+                     f"{r['cmp_peak_g'] - r['peak_g']:+.2f} G" if r.get("cmp_peak_g") is not None and r.get("peak_g") is not None else "-"]
             if has_th:
-                for a, b in (("cmp_off_s", "off_s"), ("cmp_on_s", "on_s")):
-                    cells.append(f"{_sg(r[a] - r[b])} m" if r.get(a) is not None and r.get(b) is not None else "-")
+                cells.append(f"{_sg(r['cmp_off_s'] - r['off_s'])} m"
+                             if r.get("cmp_off_s") is not None and r.get("off_s") is not None else "-")
+                ok = all(r.get(k) is not None for k in ("cmp_off_s", "cmp_peak_s", "off_s", "peak_s"))
+                cells.append(f"{_sg((r['cmp_peak_s'] - r['cmp_off_s']) - (r['peak_s'] - r['off_s']))} m" if ok else "-")
+                cells.append(f"{_sg(r['cmp_on_s'] - r['on_s'])} m"
+                             if r.get("cmp_on_s") is not None and r.get("on_s") is not None else "-")
+                cells.append(f"{_sg(100 * (r['cmp_open_ratio'] - r['open_ratio']))} ポイント"
+                             if r.get("cmp_open_ratio") is not None and r.get("open_ratio") is not None else "-")
             out.append(" | ".join(cells))
         gaps = sector_time_gaps(ref, cmp, find_corners(ref))
         out += ["", "区間ごとのタイム差（＋＝比較周がその区間で遅い。区間はコーナーの最低速の点で区切り、S/F＝スタート/フィニッシュ線）:",
@@ -215,7 +235,10 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
     out.append("")
     out.append("上のデータを見て、走りの改善点を3つ、優先度順に教えてください。"
                "ブレーキの位置はデータにないので、アクセルを閉じた位置・開け始めた位置と最低速から判断し、"
-               "推測の部分はそう書いてください。どのコーナー（番号）の話かも書いてください。")
+               "推測の部分はそう書いてください。どのコーナー（番号）の話かも書いてください。"
+               "特に、アクセルを閉じてから倒し込み・横Gピークまでの距離（短いほど空走が少ない）と、"
+               "ラインをなぞるのではなくコース幅を使って横Gを最大に保ったままアクセルを開けられているか"
+               "（開け始めの横Gのピーク比）に注目してください。")
     return "\n".join(out)
 
 
