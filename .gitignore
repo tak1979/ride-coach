@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# 本物の走行ログは入れない
+*.dat.csv
+*_dlogLap*
+my_logs/
+.env

@@ -1,0 +1,18 @@
+{
+  "name": "YZ250F 2020",
+  "rev_limit": 13700,
+  "shift_rpm": 13000,
+  "rpm_per_kmh": [221, 180, 151, 126, 110],
+  "lean_kappa": 0.48,
+  "drivetrain": {
+    "primary_ratio": 3.352,
+    "gear_ratios": [2.142, 1.75, 1.444, 1.222, 1.041],
+    "final_front_teeth": 13,
+    "final_rear_teeth": 50,
+    "final_teeth_is_estimate": true,
+    "rear_tire": "100/90-19",
+    "rear_tire_circumference_m": 2.082,
+    "usable_rpm_range": [11000, 12300]
+  },
+  "note": "rpm_per_kmh は 1〜5速の直立時の回転数÷車速 (rpm/(km/h))。1速は2速から外挿。lean_kappa はバンク時の転がり半径の縮み係数 κ の車種の初期値 (0.48)。ライダーごとの上書きは riders/*.json。期待回転数 = K[ギヤ] × 車速 ÷ (1 − κ(1 − cosθ))、θ = atan(横G)。rpm_per_kmh・lean_kappa の出どころ: YZ250F_桶川解析 common.py radius_factor・ノウハウ.md §3。drivetrain の値と出典は vehicles/yz250f_2020_sources.md。final の 13/50 は実測 K への当てはめで選んだ推定値 (実機の丁数は未確認、候補ごとの誤差は sources.md)。usable_rpm_range [11000, 12300] は桶川の実績 (速い人のシフトアップ回転) から取った目安で、出典は sources.md。"
+}

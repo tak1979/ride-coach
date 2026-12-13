@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.claude/
+# your own ride logs and reports stay on your computer
+my_logs/
+*_report.pdf
+!docs/sample_report.pdf
