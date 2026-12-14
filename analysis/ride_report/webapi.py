@@ -15,7 +15,7 @@ from matplotlib import font_manager
 from .fonts import find_japanese_font
 from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, long_g, to_xy
-from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate
+from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate, reason_text
 from .loader import load_log
 from .report import (LEAN_G, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, pick_channels, render_pngs,
                      sector_time_gaps, sector_top_speeds)
@@ -68,7 +68,9 @@ def inspect(csv_text):
         "has_rpm": "rpm" in df,
         "has_throttle": "throttle" in df,
         "best_no": best["no"] if best else None,
-        "laps": [{"no": l["no"], "time": l["time"], "text": fmt_time(l["time"]), "valid": bool(l["valid"])}
+        "laps": [{"no": l["no"], "time": l["time"], "text": fmt_time(l["time"]), "valid": bool(l["valid"]),
+                  "reason": l.get("reason"), "reason_text": reason_text(l),
+                  "dist": round(l["dist"]) if l.get("dist") is not None else None}
                  for l in laps],
     })
 
@@ -88,6 +90,12 @@ def data_checks(df, laps, gap_s=1.0, dist_tol=0.05):
             notes.append(f"周 {l['no']}: 記録が {dt.max():.1f} 秒途切れています（その周の波形・タイム差は不正確な可能性）")
         x, y = to_xy(g.lat.values, g.lon.values)
         dist[l["no"]] = float(np.hypot(np.diff(x), np.diff(y)).sum())
+    for l in laps:
+        if l.get("reason") in ("short", "long"):
+            med_all = float(np.median([x["dist"] for x in laps]))
+            notes.append(f"周 {l['no']}: 走行距離 {l['dist']:.0f} m が中央値 {med_all:.0f} m と "
+                         f"{100 * (l['dist'] / med_all - 1):+.0f}% 違うため除外しました"
+                         "（コースの一部を通っていないか、周回の区切りずれ。タイムに関係なく比較に使いません）")
     if len(dist) >= 3:
         med = float(np.median(list(dist.values())))
         for no, d in dist.items():
@@ -231,8 +239,8 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
     for l in laps[:40]:
         g = df.iloc[l["i0"]:l["i1"] + 1]
         gap = f"+{l['time'] - best['time']:.3f}" if best and l["valid"] else "-"
-        out.append(f"{l['no']} | {fmt_time(l['time'])} | {gap} | {g.speed.max():.1f} | {g.speed.min():.1f} | "
-                   f"{'○' if l['valid'] else '×(除外)'}")
+        ok = "○" if l["valid"] else f"×(除外: {reason_text(l)})"
+        out.append(f"{l['no']} | {fmt_time(l['time'])} | {gap} | {g.speed.max():.1f} | {g.speed.min():.1f} | {ok}")
     if ref is not None and main is not None:
         out += _corner_section(ref, cmp, main, cmp_desc)
     notes = data_checks(df, laps)

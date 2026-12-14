@@ -208,8 +208,17 @@ async function refreshRunListOnly() {
 }
 function fillSelect(sel, items, value) {
   sel.innerHTML = "";
-  for (const [v, t] of items) { const o = document.createElement("option"); o.value = v; o.textContent = t; sel.appendChild(o); }
-  if ([...sel.options].some((o) => o.value === String(value))) sel.value = String(value);
+  // items: [value, text, disabled?]; a disabled item is shown but cannot be chosen (nor restored from settings)
+  for (const [v, t, off] of items) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = t; o.disabled = !!off;
+    sel.appendChild(o);
+  }
+  if ([...sel.options].some((o) => o.value === String(value) && !o.disabled)) sel.value = String(value);
+}
+// a lap that is not a full, normal lap (distance off the median, or far too slow) cannot be picked
+function lapItem(value, label, l) {
+  return l.valid ? [value, label] : [value, `${label}（除外：${l.reason_text || "遅い周"}）`, true];
 }
 async function renderRiders(value) {
   const veh = $("vehicleSel").value;
@@ -221,7 +230,7 @@ function renderLapOptions() {
   const run = cur();
   const laps = S.info ? S.info.laps : [];
   const items = [["", `ファステスト${S.info && S.info.best_no != null ? `（周 ${S.info.best_no}）` : ""}`]];
-  for (const l of laps) items.push([String(l.no), `周 ${l.no}　${l.text}${l.valid ? "" : "（除外される遅い周）"}`]);
+  for (const l of laps) items.push(lapItem(String(l.no), `周 ${l.no}　${l.text}`, l));
   fillSelect($("mainSel"), items, run.settings.mainNo ?? "");
 }
 function renderCompareOptions() {
@@ -229,7 +238,7 @@ function renderCompareOptions() {
   if (!run) return;
   const laps = S.info ? S.info.laps : [];
   const items = [["auto", "同じ走行の2番目に速い周"]];
-  for (const l of laps) items.push([`lap:${l.no}`, `同じ走行の 周 ${l.no}　${l.text}`]);
+  for (const l of laps) items.push(lapItem(`lap:${l.no}`, `同じ走行の 周 ${l.no}　${l.text}`, l));
   const t = S.runs.find((r) => r.id === S.teacherId);
   if (t && t.id !== run.id) items.push(["teacher", `教師データ：${t.name}（そのベストラップ）`]);
   items.push(["none", "比較しない"]);

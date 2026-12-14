@@ -17,7 +17,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
 from .geo import lateral_g, long_g, samples_for, smooth, to_xy  # noqa: E402
-from .laps import best_lap, compare_lap, fmt_time  # noqa: E402
+from .laps import REASONS, best_lap, compare_lap, fmt_time, reason_text  # noqa: E402
 
 A4_LANDSCAPE = (11.69, 8.27)
 BEST_COLOR = "#3AB4E6"   # main lap (light blue)
@@ -53,10 +53,12 @@ STYLE = {
 
 TEXT = {
     "ja": {
+        "lang": "ja",
         "summary": "走行サマリー", "source": "ログ", "laps": "周回数（有効/全体）", "best": "ベストラップ",
         "top": "最高速", "latg": "最大横G", "decel": "最大減速G（エンブレ＋ブレーキ）", "lap": "周", "time": "ラップタイム",
         "diff": "ベストとの差", "vmax": "最高速 km/h", "vmin": "最低速 km/h",
-        "note_invalid": "灰色の周（＊）は遅い周（アウトラップ・ピット等）で、比較に使っていません",
+        "note_invalid": "灰色の周（＊）は比較に使っていない周：距離不足・超過＝走行距離が中央値と5%以上違う\n"
+                        "（コースの一部を通っていない等。タイムに関係なく除外）／遅い周＝アウトラップ・ピット等",
         "meta": "{n}周を記録（有効 {v} 周）／位置・速度は GPS、G は GPS から計算した推定値",
         "more": "ほか {n} 周は省略",
         "map": "走行ライン", "map_take": "最高速 {vmax:.0f} km/h ／ 最低速 {vmin:.0f} km/h",
@@ -75,7 +77,7 @@ TEXT = {
         "gg": "G-G ダイアグラム", "gg_title": "G-G ダイアグラムとラップタイム",
         "lat_axis": "横G [G]（＋左 / −右）", "long_axis": "前後G [G]（＋加速 / −減速＝エンブレ＋ブレーキ）",
         "laptimes": "ラップタイムの推移", "valid": "有効な周", "invalid": "遅い周（除外）", "sec": "ラップタイム [秒]",
-        "best_mark": "ベスト", "hidden": "遅い周 {n} 周（{nos}）は除外して表示していません",
+        "best_mark": "ベスト", "hidden": "除外した {n} 周は表示していません（{nos}）",
         "gap_lbl": "+{d:.2f}", "valid_gap": "有効な周（数字＝ベストとの差 [秒]）", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
         "nolaps": "周回を分けられませんでした。--gate でスタート/フィニッシュ地点を指定してください。ログ全体を1本として描きます。",
         "nolaps_title": "周回を分けられませんでした",
@@ -103,10 +105,12 @@ TEXT = {
         "g_note": "G は GPS の位置と速度から計算した推定値です（約 0.5 秒の平滑化のため、実際より小さめに出ます）",
     },
     "en": {
+        "lang": "en",
         "summary": "Ride summary", "source": "Log", "laps": "Laps (valid/total)", "best": "Best lap",
         "top": "Top speed", "latg": "Max lateral G", "decel": "Max decel G (engine brake + brakes)", "lap": "Lap",
         "time": "Lap time", "diff": "Gap to best", "vmax": "Max km/h", "vmin": "Min km/h",
-        "note_invalid": "Grey laps (*) are slow laps (out-lap, pit, ...) and are not used for comparisons",
+        "note_invalid": "Grey laps (*) are not used for comparisons: too short/long = distance 5% or more off the median\n"
+                        "(part of the course cut; excluded whatever the time) / slow = out-lap, pit, ...",
         "meta": "{n} laps recorded ({v} valid) / position and speed from GPS, G estimated from GPS",
         "more": "{n} more laps not shown",
         "map": "Riding line", "map_take": "Top {vmax:.0f} km/h / slowest {vmin:.0f} km/h",
@@ -125,7 +129,7 @@ TEXT = {
         "gg": "G-G diagram", "gg_title": "G-G diagram and lap times",
         "lat_axis": "Lateral G (+left / -right)", "long_axis": "Longitudinal G (+accel / -decel = engine brake + brakes)",
         "laptimes": "Lap times", "valid": "Valid", "invalid": "Slow (excluded)", "sec": "Lap time [s]",
-        "best_mark": "Best", "hidden": "{n} slow lap(s) ({nos}) excluded and not shown",
+        "best_mark": "Best", "hidden": "{n} excluded lap(s) not shown ({nos})",
         "gap_lbl": "+{d:.2f}", "valid_gap": "Valid laps (number = gap to best [s])", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
         "nolaps": "Could not split into laps. Give the start/finish point with --gate. The whole log is drawn as one run.",
         "nolaps_title": "Could not split into laps",
@@ -334,7 +338,8 @@ def _page_summary(pdf, T, df, laps, best, title):
             if is_best:
                 fig.add_artist(Rectangle((x0, y - rh / 2), x1 - x0, rh, transform=fig.transFigure,
                                          fc="#e8f6fc", ec="none"))
-            gap_s = f"+{l['time'] - best['time']:.3f}" if best and l["valid"] and not is_best else ("—" if is_best else "-")
+            gap_s = (f"+{l['time'] - best['time']:.3f}" if best and l["valid"] and not is_best
+                     else "—" if is_best else (reason_text(l, T["lang"]) or "-"))
             vals = [f"{l['no']}" + ("" if l["valid"] else " *"), fmt_time(l["time"]), gap_s,
                     f"{g.speed.max():.1f}", f"{g.speed.min():.1f}"]
             for (label, f, ha), val in zip(cols, vals):
@@ -345,7 +350,7 @@ def _page_summary(pdf, T, df, laps, best, title):
             fig.add_artist(Line2D([x0, x1], [y - rh / 2] * 2, lw=0.6, color="#e2e2e2", transform=fig.transFigure))
         if len(laps) > max_rows:
             fig.text(x0, top - (len(shown) + 1) * rh, T["more"].format(n=len(laps) - max_rows), fontsize=8.5, color=MUTE)
-        fig.text(x0, 0.06, T["note_invalid"], fontsize=8, color=MUTE)
+        fig.text(x0, 0.05, T["note_invalid"], fontsize=8, color=MUTE, linespacing=1.6, va="bottom")
     pdf.savefig(fig)
     plt.close(fig)
 
@@ -571,7 +576,11 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         b.grid(False, axis="x")
         hidden = [l for l in laps if not l["valid"]]
         if hidden:
-            nos = ", ".join(str(l["no"]) for l in hidden[:8]) + ("…" if len(hidden) > 8 else "")
+            # grouped by reason, so the line stays short: "距離不足 11, 15, 17 / 遅い周 3"
+            groups = {}
+            for l in hidden:
+                groups.setdefault(REASONS[T["lang"]].get(l.get("reason"), "-"), []).append(str(l["no"]))
+            nos = " / ".join(f"{k} {', '.join(v[:6])}{'…' if len(v) > 6 else ''}" for k, v in groups.items())
             b.text(0.0, -0.13, T["hidden"].format(n=len(hidden), nos=nos), transform=b.transAxes, fontsize=8, color=MUTE)
     else:
         b.axis("off")

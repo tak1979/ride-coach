@@ -6,9 +6,12 @@ Two ways:
   * column : the logger already wrote a lap number per row.
 
 A lap is complete when the next lap has started, so the final in-lap is dropped.
-Laps much slower than the median (out-laps, pit stops, crashes) or much shorter (the log
-started or stopped mid-lap) are kept in the table
-but marked valid=False and are not used for the best lap or comparisons.
+Laps that are not a full, normal lap are kept in the table but marked valid=False (with a
+`reason`) and are not used for the best lap or comparisons:
+  * distance 5% or more off the median (part of the course cut, or the lap split in the
+    wrong place) -- whatever the lap time,
+  * much slower than the median (out-laps, pit stops, crashes) or much quicker (the log
+    started or stopped mid-lap).
 """
 import numpy as np
 
@@ -23,12 +26,60 @@ def _make_laps(df, starts):
     return laps
 
 
-def _mark_valid(laps, slow_factor):
+DIST_TOL = 0.05  # a lap whose distance is this far (or more) from the median did not ride the whole course
+
+# why a lap is not valid -> short label for tables
+REASONS = {
+    "ja": {"short": "距離不足", "long": "距離超過", "slow": "遅い周", "fast": "短すぎる周"},
+    "en": {"short": "too short", "long": "too long", "slow": "slow lap", "fast": "too quick"},
+}
+
+
+def lap_distance(df, i0, i1):
+    """Distance ridden from row i0 to row i1 [m] (sum of the GPS steps)."""
+    g = df.iloc[i0:i1 + 1]
+    x, y = to_xy(g.lat.values, g.lon.values)
+    return float(np.hypot(np.diff(x), np.diff(y)).sum())
+
+
+def reason_text(lap, lang="ja"):
+    """'距離不足 542 m' / '遅い周' / '' for a valid lap."""
+    r = lap.get("reason")
+    if not r:
+        return ""
+    t = REASONS[lang][r]
+    if r in ("short", "long") and lap.get("dist") is not None:
+        t += f" {lap['dist']:.0f} m"
+    return t
+
+
+def _mark_valid(laps, slow_factor, df=None, dist_tol=DIST_TOL):
+    """valid=False and a reason for laps that are not a full, normal lap.
+
+    distance : a lap whose distance differs from the median by dist_tol or more cut part of the course
+               (or the lap was split in the wrong place) -> 'short' / 'long', whatever its time.
+    time     : much slower than the median (pit, out-lap) -> 'slow'; much quicker (log started or
+               stopped mid-lap) -> 'fast'.
+    """
     if not laps:
         return laps
     med = float(np.median([l["time"] for l in laps]))
-    for l in laps:  # too slow (pit, out-lap) or too short (log started/stopped mid-lap)
-        l["valid"] = med * 0.85 <= l["time"] <= med * slow_factor
+    dmed = None
+    if df is not None and {"lat", "lon"} <= set(df.columns):
+        for l in laps:
+            l["dist"] = lap_distance(df, l["i0"], l["i1"])
+        if len(laps) >= 3:  # with fewer laps there is no "usual" distance to compare with
+            dmed = float(np.median([l["dist"] for l in laps]))
+    for l in laps:
+        reason = None
+        if dmed and abs(l["dist"] / dmed - 1) >= dist_tol:
+            reason = "short" if l["dist"] < dmed else "long"
+        elif l["time"] > med * slow_factor:
+            reason = "slow"
+        elif l["time"] < med * 0.85:
+            reason = "fast"
+        l["reason"] = reason
+        l["valid"] = reason is None
     return laps
 
 
@@ -48,7 +99,7 @@ def laps_by_gate(df, gate, radius=15.0, min_lap_s=20.0, slow_factor=1.15):
             i = j
         else:
             i += 1
-    return _mark_valid(_make_laps(df, starts), slow_factor)
+    return _mark_valid(_make_laps(df, starts), slow_factor, df)
 
 
 def laps_by_column(df, slow_factor=1.15):
@@ -59,7 +110,7 @@ def laps_by_column(df, slow_factor=1.15):
     laps = _make_laps(df, starts)
     for l in laps:  # keep the logger's own lap numbers
         l["no"] = int(lap[l["i0"]])
-    return _mark_valid(laps, slow_factor)
+    return _mark_valid(laps, slow_factor, df)
 
 
 def best_lap(laps):
