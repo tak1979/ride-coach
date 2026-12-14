@@ -46,6 +46,9 @@ STYLE = {
     "legend.fontsize": 8.5,
     "xtick.color": "#444444",
     "ytick.color": "#444444",
+    # room between axis labels and tick numbers: on a phone the SVG text may be drawn with a wider font
+    # than the one the page was laid out with
+    "axes.labelpad": 10.0,
 }
 
 TEXT = {
@@ -419,7 +422,7 @@ def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
     pos = ax.get_position()  # colourbar right under the drawn course
     cax = fig.add_axes([pos.x0 + pos.width * 0.2, max(0.07, pos.y0 - 0.035), pos.width * 0.6, 0.018])
     cb = fig.colorbar(lc, cax=cax, orientation="horizontal")
-    cb.set_label(T["speed_kmh"], fontsize=8.5)
+    cb.set_label(T["speed_kmh"], fontsize=8.5, labelpad=6)
     cb.outline.set_visible(False)
 
     if corners:
@@ -520,7 +523,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     fig = plt.figure(figsize=A4_LANDSCAPE)
     _header(fig, no, T["gg_title"],
             T["gg_take"].format(lat=float(np.abs(ch["ay"]).max()), dec=float(-ch["ax"].min())))
-    a = fig.add_axes([0.06, 0.20, 0.40, 0.64])
+    a = fig.add_axes([0.085, 0.20, 0.38, 0.64])
     sc = a.scatter(ch["ay"], ch["ax"], c=ch["speed"], cmap="turbo", s=7, lw=0)
     lim = max(1.0, float(np.ceil(max(np.abs(ch["ay"]).max(), np.abs(ch["ax"]).max()) * 4) / 4))
     for r in np.arange(0.5, lim + 0.01, 0.5):
@@ -532,11 +535,11 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     a.axhline(0, color="#888888", lw=0.8)
     a.axvline(0, color="#888888", lw=0.8)
     a.set_xlabel(T["lat_axis"])
-    a.set_ylabel(T["long_axis"], fontsize=9)
+    a.set_ylabel(T["long_axis"], fontsize=9, labelpad=12)
     a.set_title(T["gg"], loc="left", weight="bold")
-    cax = fig.add_axes([0.12, 0.09, 0.28, 0.016])
+    cax = fig.add_axes([0.13, 0.105, 0.28, 0.016])
     cb = fig.colorbar(sc, cax=cax, orientation="horizontal")
-    cb.set_label(T["speed_kmh"], fontsize=8.5)
+    cb.set_label(T["speed_kmh"], fontsize=8.5, labelpad=6)
     cb.outline.set_visible(False)
 
     b = fig.add_axes([0.56, 0.18, 0.41, 0.66])
@@ -561,7 +564,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
                 b.text(k, l["time"] + span * 0.03, T["gap_lbl"].format(d=l["time"] - best["time"]), ha="center",
                        va="bottom", fontsize=7.5, color=INK, rotation=90 if len(shown) > 15 else 0)
         b.set_xlabel(T["lap"])
-        b.set_ylabel(T["sec"])
+        b.set_ylabel(T["sec"], labelpad=14)  # lap-time ticks (e.g. 36.25) are the widest numbers in the report
         b.set_title(T["laptimes"], loc="left", weight="bold")
         b.legend(handles=[Rectangle((0, 0), 1, 1, color=CMP_COLOR), Rectangle((0, 0), 1, 1, color=BEST_COLOR)],
                  labels=[T["best_mark"], T["valid_gap"]], loc="upper right", ncol=2)
@@ -731,7 +734,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     # ---- right: by distance from the slowest point
     # lateral G and throttle share one panel (G = left axis, throttle shaded = right axis), so it shows at a
     # glance whether the throttle opens while the lateral G is still up
-    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.575, right=0.94, top=0.87, bottom=0.10,
+    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.59, right=0.925, top=0.87, bottom=0.11,
                           hspace=0.12)
     axs = [fig.add_subplot(gs[0])]
     axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2)]

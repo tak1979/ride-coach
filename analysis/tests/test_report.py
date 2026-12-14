@@ -145,6 +145,64 @@ def test_drogger_throttle_is_drawn_0_3_s_later():
     assert ch["throttle"][np.searchsorted(t, 10.05)] == 0
 
 
+class _OverlapSink:
+    """Stands in for PdfPages: draws each page and records axis labels that touch their tick numbers.
+
+    The tick numbers are widened by `grow` first (40 %): on a phone the SVG text may be drawn with a wider
+    font than the one the page was laid out with, and the labels must still clear them."""
+
+    def __init__(self, grow=0.4):
+        self.grow, self.pages, self.problems = grow, 0, []
+
+    def savefig(self, fig):
+        from matplotlib.transforms import Bbox
+
+        self.pages += 1
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        for ax in fig.axes:
+            for axis, kind in ((ax.yaxis, "y"), (ax.xaxis, "x")):
+                lab = axis.label
+                if not lab.get_visible() or not lab.get_text():
+                    continue
+                lb = lab.get_window_extent(r)
+                fb = fig.bbox
+                if lb.x0 < fb.x0 + 2 or lb.x1 > fb.x1 - 2 or lb.y0 < fb.y0 + 2:  # pushed off the page
+                    self.problems.append((self.pages, lab.get_text(), "off the page"))
+                lo, hi = sorted(axis.get_view_interval())
+                for t, loc in zip(axis.get_majorticklabels(), axis.get_majorticklocs()):
+                    if not t.get_visible() or not t.get_text() or not lo <= loc <= hi:
+                        continue
+                    tb = t.get_window_extent(r)
+                    if kind == "y":
+                        w = tb.width * self.grow
+                        tb = Bbox([[tb.x0 - w, tb.y0], [tb.x1 + w, tb.y1]])
+                    else:
+                        h = tb.height * self.grow
+                        tb = Bbox([[tb.x0, tb.y0 - h], [tb.x1, tb.y1 + h]])
+                    if lb.overlaps(tb):
+                        self.problems.append((self.pages, lab.get_text(), t.get_text()))
+
+
+def test_axis_labels_clear_the_tick_numbers():
+    import matplotlib
+    from ride_report import webapi
+    from ride_report.fonts import find_japanese_font
+    from ride_report.report import _build
+
+    df, laps, origin = webapi._load((ROOT / "sample" / "sample_ride.csv").read_text(encoding="utf-8"))
+    langs = ["en"]
+    font = find_japanese_font()
+    if font:
+        langs.append("ja")
+    for lang in langs:
+        with matplotlib.rc_context({"font.family": font} if lang == "ja" else {}):
+            sink = _OverlapSink()
+            _build(sink, df, laps, "t", lang, None, origin)
+        assert sink.pages == 9
+        assert sink.problems == [], (lang, sink.problems)
+
+
 def test_no_corners_no_callouts():
     ch = _lap([(0, 100), (1200, 100)])
     assert find_corners(ch) == []
