@@ -128,12 +128,16 @@ async function refreshRuns() {
   for (const r of S.runs) {
     const li = document.createElement("li");
     if (r.id === S.selId) li.className = "sel";
-    li.innerHTML = '<button class="star"></button><span class="name"></span><button class="del danger">削除</button>';
+    li.innerHTML = '<span class="name"></span><label class="teacher"><input type="checkbox"><span>教師データ</span></label>'
+      + '<button class="del danger">削除</button>';
     li.querySelector(".name").textContent = r.name;
-    const star = li.querySelector(".star");
-    star.textContent = r.id === S.teacherId ? "★" : "☆";
-    star.title = "教師データにする";
-    star.onclick = async (e) => { e.stopPropagation(); await setTeacher(r.id === S.teacherId ? null : r.id); };
+    // one teacher run at most: ticking one unticks the others (refreshRuns redraws the list)
+    const tl = li.querySelector(".teacher");
+    const tick = tl.querySelector("input");
+    tick.checked = r.id === S.teacherId;
+    tl.classList.toggle("on", tick.checked);
+    tl.onclick = (e) => e.stopPropagation(); // ticking must not also select the run
+    tick.onchange = async () => { await setTeacher(tick.checked ? r.id : null); };
     li.querySelector(".del").onclick = async (e) => {
       e.stopPropagation();
       if (!confirm(`「${r.name}」を削除しますか？（バックアップが無いと戻せません）`)) return;
@@ -227,7 +231,7 @@ function renderCompareOptions() {
   const items = [["auto", "同じ走行の2番目に速い周"]];
   for (const l of laps) items.push([`lap:${l.no}`, `同じ走行の 周 ${l.no}　${l.text}`]);
   const t = S.runs.find((r) => r.id === S.teacherId);
-  if (t && t.id !== run.id) items.push(["teacher", `教師データ ★ ${t.name}（そのベストラップ）`]);
+  if (t && t.id !== run.id) items.push(["teacher", `教師データ：${t.name}（そのベストラップ）`]);
   items.push(["none", "比較しない"]);
   const c = run.settings.compare;
   fillSelect($("cmpSel"), items, c ? (c.kind === "lap" ? `lap:${c.no}` : c.kind) : "auto");
