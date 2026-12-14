@@ -86,8 +86,63 @@ def test_lateral_g_landmarks():
     ch["ay"] = np.interp(s, [0, 240, 300, 320, 400, 1200], [0, 0, 1.2, 0.9, 0, 0])
     r = corner_rows(ch)[0]
     assert abs(r["peak_s"] - 300) < 3 and abs(r["peak_g"] - 1.2) < 0.01
-    assert 255 < r["lean_s"] < 270  # 40% of the peak (0.48 G) is passed at 264 m
+    assert 253 < r["lean_s"] < 259  # walking back from the peak, 0.3 G is reached at 255 m
     assert abs(r["open_ratio"] - 0.75) < 0.05  # 0.9 G of 1.2 G when the throttle opens
+    # in-point = smallest radius v^2/(a g): 70 km/h at 1.2 G = 32 m, at the 300 m peak
+    assert abs(r["in_s"] - 300) < 4 and 28 < r["in_r"] < 36
+    assert abs(r["open_in_m"] - 20) < 4 and r["open_in_t"] > 0  # opened 20 m after the in-point
+    assert abs(r["add_s"] - 320) < 3 and r["add_t"] < 0.1  # straight to 100 %: opened further at once
+
+
+def test_no_lean_in_for_a_shallow_corner_and_opening_further_needs_8_m():
+    from ride_report.report import corner_rows
+
+    ch = _lap([(0, 135), (150, 140), (300, 90), (500, 140), (1200, 135)])
+    s = ch["s"]
+    ch["ay"] = np.interp(s, [0, 240, 300, 400, 1200], [0, 0, 0.5, 0, 0])  # peak 0.5 G (< 0.6 G)
+    th = np.where((s > 200) & (s < 310), 0.0, 100.0)
+    th[(s >= 310) & (s < 330)] = 15.0       # creeps open at 15 %
+    th[(s >= 330) & (s < 334)] = 30.0       # 4 m at 30 % then back to 12 % -> not "opening further"
+    th[(s >= 334) & (s < 350)] = 12.0
+    th[(s >= 350) & (s < 400)] = 25.0       # 25 % held from 350 m -> opening further
+    ch["throttle"] = th
+    r = corner_rows(ch)[0]
+    assert "lean_s" not in r and "in_s" not in r and abs(r["peak_g"] - 0.5) < 0.01
+    assert abs(r["on_s"] - 310) < 3
+    assert abs(r["add_s"] - 350) < 3 and r["add_t"] > 0
+
+
+def test_corner_after_the_line_gets_its_approach_from_the_previous_lap():
+    from ride_report import webapi
+    from ride_report.report import TEXT, corner_rows, lap_corner_rows, pick_channels
+
+    df, laps, origin = webapi._load((ROOT / "sample" / "sample_ride.csv").read_text(encoding="utf-8"))
+    _, ref, _, cmp, _ = pick_channels(TEXT["ja"], df, laps, None, origin)
+    plain = corner_rows(ref, cmp)
+    rows, ref_x, cmp_x = lap_corner_rows(ref, cmp)
+    assert ref_x["k0"] > 0 and ref_x["s"][0] < -200 and abs(ref_x["s"][ref_x["k0"]]) < 1e-9
+    assert abs(ref_x["s"][-1] - ref["s"][-1]) < 1e-6  # lap distances unchanged
+    assert [r["n"] for r in rows] == [r["n"] for r in plain]
+    assert all(abs(a["s"] - b["s"]) < 1e-9 and abs(a["vmin"] - b["vmin"]) < 1e-9 for a, b in zip(rows, plain))
+    # corner 1 is 62 m after the line and the throttle closed before the line: same point both ways
+    assert rows[0]["off_s"] < 0 and abs(rows[0]["off_s"] - plain[0]["off_s"]) < 1.5
+    assert rows[0]["cmp_off_s"] is not None
+
+
+def test_drogger_throttle_is_drawn_0_3_s_later():
+    import pandas as pd
+    from ride_report.report import lap_channels
+
+    t = np.arange(0, 20, 0.1)
+    df = pd.DataFrame({"t": t, "lat": 35 + t * 1e-4, "lon": 139 + 0 * t, "speed": 80.0,
+                       "throttle": np.where(t < 10, 100.0, 0.0)})
+    df.attrs["preset"] = "drogger"
+    ch = lap_channels(df, 0, len(df) - 1, (35.0, 139.0))
+    assert ch["throttle_lead"] == 0.3
+    assert ch["throttle"][np.searchsorted(t, 10.2)] > 30 and ch["throttle"][np.searchsorted(t, 10.4)] == 0
+    df.attrs["preset"] = "generic"
+    ch = lap_channels(df, 0, len(df) - 1, (35.0, 139.0))
+    assert ch["throttle"][np.searchsorted(t, 10.05)] == 0
 
 
 def test_no_corners_no_callouts():

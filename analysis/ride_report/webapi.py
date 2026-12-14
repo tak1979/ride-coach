@@ -17,7 +17,7 @@ from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, long_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate
 from .loader import load_log
-from .report import (LEAN_SHARE, TEXT, build_report, corner_rows, find_corners, pick_channels, render_pngs,
+from .report import (LEAN_G, TEXT, build_report, find_corners, lap_corner_rows, pick_channels, render_pngs,
                      sector_time_gaps, sector_top_speeds)
 
 
@@ -110,7 +110,7 @@ def _pos(s):
 
 def _corner_section(ref, cmp, main, cmp_desc):
     """Corner-by-corner lines: slowest speed and where the throttle closed (brake input is not logged)."""
-    rows = corner_rows(ref, cmp)
+    rows = lap_corner_rows(ref, cmp)[0]
     if not rows:
         return []
     has_th = "throttle" in ref
@@ -123,11 +123,13 @@ def _corner_section(ref, cmp, main, cmp_desc):
                    "「開け始めた位置」＝閉じた後に開度が10%以上に戻り、0.5秒以上続いた点です"
                    "（減速中の短い煽りは数えません）。最低速の点より手前ならマイナスです。")
         out.append(f"横G は GPS から計算した推定値（約0.5秒の平滑化で数 m 遅れ、ピークは実際より小さめ）。"
-                   f"「倒し込み開始（推定）」＝横G がそのコーナーのピークの{int(LEAN_SHARE * 100)}%を超え始めた点。"
+                   f"「倒し込み開始（推定）」＝横G のピークから手前へ戻り {LEAN_G} G に達した点（ピークが0.6G未満のコーナーは出さない）。"
+                   "「インの点」＝旋回半径（速度²÷横G）がいちばん小さい点。「開け足し」＝開け始めの後、開度20%以上が8m続く最初の点。"
                    "「開け始めの横G」がピークに近いほど、バイクを寝かせて横G を保ったままアクセルを開けています"
                    "（低いと、ラインをなぞって起こしてから開けている可能性）。")
         out.append("コーナー | 距離 | 最低速 | アクセルを閉じた位置 | 閉じてから最低速まで | 閉じてから倒し込み開始まで"
-                   " | 閉じてから横Gピークまで | 横Gピーク | 開け始めた位置（最低速の点から） | 開け始めの横G（ピーク比）")
+                   " | 閉じてから横Gピークまで | 横Gピーク | 倒し込み開始からインの点まで | 開け始めた位置（最低速の点から）"
+                   " | 開け始め−インの点 | 開け始めの横G（ピーク比） | 開け始めから開け足しまで")
     else:
         out.append("このログにはスロットルの列がないため、アクセルの位置は分かりません（最低速と横Gのみ）。")
         out.append("コーナー | 距離 | 最低速 | 横Gピーク")
@@ -140,8 +142,11 @@ def _corner_section(ref, cmp, main, cmp_desc):
                       f"{r['lean_s'] - off:.0f} m" if off is not None and r.get("lean_s") is not None else "-",
                       f"{r['peak_s'] - off:.0f} m" if off is not None and r.get("peak_s") is not None else "-",
                       f"{r['peak_g']:.2f} G" if r.get("peak_g") is not None else "-",
+                      f"{r['in_s'] - r['lean_s']:.0f} m" if r.get("in_s") is not None and r.get("lean_s") is not None else "-",
                       f"{_sg(r['on_m'])} m" if r["on_m"] is not None else "-",
-                      f"{r['open_g']:.2f} G（{100 * r['open_ratio']:.0f}%）" if r.get("open_ratio") is not None else "-"]
+                      f"{_sg(r['open_in_m'])} m（{r['open_in_t']:+.2f}秒）" if r.get("open_in_m") is not None else "-",
+                      f"{r['open_g']:.2f} G（{100 * r['open_ratio']:.0f}%）" if r.get("open_ratio") is not None else "-",
+                      f"{r['add_t']:.1f}秒" if r.get("add_t") is not None else "-"]
         else:
             cells.append(f"{r['peak_g']:.2f} G" if r.get("peak_g") is not None else "-")
         out.append(" | ".join(cells))
