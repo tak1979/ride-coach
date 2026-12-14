@@ -93,10 +93,8 @@ TEXT = {
                    "位置は GPS（約1 m の誤差）、横G・半径は推定値。ブレーキ操作はデータにない{lead}",
         "cd_off_far": "◀ 閉じた位置はこの図より手前（最低速の点の {d:.0f} m 手前）",
         "cd_lead": "。Drogger のログは開度を 0.3 秒あとの GPS 位置に合わせて描いている（GPS の遅れ）",
-        "cz_title": "コーナーごとの横Gとアクセル", "cz_take": "横Gを保ったまま開けられているか",
-        "cz_panel": "コーナー {n}（最低速 {v:.0f} km/h）", "cz_x": "最低速の点からの距離 [m]",
-        "cz_off_peak": "閉じてから横Gピークまで {d:.0f} m", "cz_open": "開け始めの横G＝ピークの {p:.0f}%",
-        "cz_fill": "塗り＝アクセル開度（右の軸）",
+        "cz_x": "最低速の点からの距離 [m]", "cz_fill": "塗り・細線＝アクセル開度（右の軸）",
+        "cd_off_peak": "閉じる→横Gピーク [m]",
         "whole": "ログ全体", "teacher": "教師",
         "g_note": "G は GPS の位置と速度から計算した推定値です（約 0.5 秒の平滑化のため、実際より小さめに出ます）",
     },
@@ -147,10 +145,8 @@ TEXT = {
                    "error), lateral G and radius estimated. Brake input is not logged{lead}",
         "cd_off_far": "< throttle closed before this view ({d:.0f} m before the slowest point)",
         "cd_lead": ". Drogger logs: throttle drawn at the GPS position 0.3 s later (GPS lag)",
-        "cz_title": "Lateral G and throttle per corner", "cz_take": "Opening the throttle while keeping the lateral G?",
-        "cz_panel": "Corner {n} (min {v:.0f} km/h)", "cz_x": "Distance from the slowest point [m]",
-        "cz_off_peak": "Close -> G peak {d:.0f} m", "cz_open": "Lateral G at open = {p:.0f}% of peak",
-        "cz_fill": "Shaded = throttle (right axis)",
+        "cz_x": "Distance from the slowest point [m]", "cz_fill": "Shaded / thin line = throttle (right axis)",
+        "cd_off_peak": "Close -> lateral G peak [m]",
         "whole": "Whole log", "teacher": "Teacher",
         "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
     },
@@ -642,80 +638,6 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
     plt.close(fig)
 
 
-def _page_corners(pdf, T, ref, ref_label, cmp, cmp_label, rows, no=4, back=150.0, ahead=110.0):
-    """One small panel per corner: |lateral G| (line) and throttle (shaded), distance from the slowest point."""
-    rows = rows[:8]
-    if not rows:
-        return
-    fig = plt.figure(figsize=A4_LANDSCAPE)
-    _header(fig, no, T["cz_title"], T["cz_take"])
-    ncol = min(4, len(rows))
-    nrow = int(np.ceil(len(rows) / ncol))
-    gs = fig.add_gridspec(nrow, ncol, left=0.06, right=0.94, top=0.76 if nrow == 1 else 0.78, bottom=0.13,
-                          wspace=0.35, hspace=0.75)
-    scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
-    gmax = max(0.5, float(_abs_g(ref).max()) * 1.15)
-    laps = [(ref, ref["s"], BEST_COLOR, ref_label)]
-    if cmp is not None:
-        laps.append((cmp, cmp["s"] * scale, CMP_COLOR, cmp_label))
-    for k, r in enumerate(rows):
-        ax = fig.add_subplot(gs[k // ncol, k % ncol])
-        tx = ax.twinx()
-        for ch, s, col, _ in laps:
-            x = s - r["s"]
-            m = (x >= -back) & (x <= ahead)
-            ax.plot(x[m], _abs_g(ch)[m], color=col, lw=1.4, zorder=3)
-            if "throttle" in ch:
-                if ch is ref:
-                    tx.fill_between(x[m], 0, ch["throttle"][m], color=col, alpha=0.12, lw=0)
-                tx.plot(x[m], ch["throttle"][m], color=col, lw=0.7, alpha=0.7)
-        if r.get("off_s") is not None and -back <= r["off_s"] - r["s"] <= ahead:
-            tx.plot(r["off_s"] - r["s"], 103, "v", color=RED, ms=5)
-        if r.get("lean_s") is not None:
-            ax.axvline(r["lean_s"] - r["s"], color=LEAN_COLOR, lw=1.0, ls="--")
-        if r.get("peak_s") is not None:
-            ax.plot(r["peak_s"] - r["s"], r["peak_g"], "o", color=RED, ms=4.5, zorder=5)
-        if r.get("on_s") is not None:
-            tx.plot(r["on_s"] - r["s"], np.interp(r["on_s"], ref["s"], ref["throttle"]), "D", color=OPEN_COLOR,
-                    ms=4.5, zorder=6)
-        ax.axvline(0, color="#999999", lw=0.7, ls=":")
-        ax.set_xlim(-back, ahead)
-        ax.set_ylim(0, gmax)
-        tx.set_ylim(0, 108)
-        tx.grid(False)
-        tx.spines["right"].set_visible(True)
-        ax.annotate(T["cz_panel"].format(n=r["n"], v=r["vmin"]), (0, 1), xycoords="axes fraction", xytext=(0, 24),
-                    textcoords="offset points", fontsize=9.5, weight="bold", color=INK, va="bottom")
-        info = []
-        if r.get("off_s") is not None and r.get("peak_s") is not None:
-            info.append(T["cz_off_peak"].format(d=r["peak_s"] - r["off_s"]))
-        if r.get("open_ratio") is not None:
-            info.append(T["cz_open"].format(p=100 * r["open_ratio"]))
-        if info:
-            ax.annotate("\n".join(info), (0, 1), xycoords="axes fraction", xytext=(0, 3), textcoords="offset points",
-                        fontsize=7.5, va="bottom", color=MUTE)
-        ax.tick_params(labelsize=7.5)
-        tx.tick_params(labelsize=7.5)
-        if k % ncol == 0:
-            ax.set_ylabel(T["abs_lat"], fontsize=8)
-        if k % ncol == ncol - 1 or k == len(rows) - 1:
-            tx.set_ylabel(T["throttle"], fontsize=8)
-        if k // ncol == nrow - 1:
-            ax.set_xlabel(T["cz_x"], fontsize=8)
-    handles = [Line2D([0], [0], color=c, lw=1.6) for _, _, c, _ in laps]
-    labels = [lb for _, _, _, lb in laps]
-    handles += [Rectangle((0, 0), 1, 1, color=BEST_COLOR, alpha=0.2),
-                Line2D([0], [0], marker="v", color=RED, lw=0, ms=6),
-                Line2D([0], [0], color=LEAN_COLOR, lw=1.0, ls="--"),
-                Line2D([0], [0], marker="o", color=RED, lw=0, ms=5),
-                Line2D([0], [0], marker="D", color=OPEN_COLOR, lw=0, ms=5)]
-    labels += [T["cz_fill"], T["off"].format(lvl=OFF_LEVEL), T["lean_mark"], T["peak_mark"], T["on_mark"]]
-    fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.895), ncol=4, fontsize=8, frameon=False)
-    _note(fig, T["tg_note"].format(g=LEAN_G))
-    pdf.savefig(fig)
-    plt.close(fig)
-
-
 MAX_CORNER_PAGES = 12
 # landmark -> (row key, marker, marker size, legend text key)
 MARKS = [("off_s", "v", 9, "mk_off"), ("lean_s", "s", 8, "mk_lean"), ("peak_s", "o", 8, "mk_peak"),
@@ -795,6 +717,9 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     if others:
         handles.append(Line2D([0], [0], color="#bdbdbd", lw=0.9))
         labels.append(T["others"])
+    if has_th:
+        handles.append(Rectangle((0, 0), 1, 1, color=BEST_COLOR, alpha=0.25))
+        labels.append(T["cz_fill"])
     for key, mk, ms, tk in MARKS:
         if r.get(key) is not None:
             handles.append(Line2D([0], [0], marker=mk, color="#555555", lw=0, ms=ms * 0.8))
@@ -803,10 +728,14 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
                handlelength=1.6, labelspacing=0.55)
 
     # ---- right: by distance from the slowest point
-    gs = fig.add_gridspec(4, 1, left=0.585, right=0.975, top=0.87, bottom=0.10, hspace=0.12)
+    # lateral G and throttle share one panel (G = left axis, throttle shaded = right axis), so it shows at a
+    # glance whether the throttle opens while the lateral G is still up
+    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.575, right=0.94, top=0.87, bottom=0.10,
+                          hspace=0.12)
     axs = [fig.add_subplot(gs[0])]
-    axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2, 3)]
-    sp, gg, th, rr = axs
+    axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2)]
+    sp, gg, rr = axs
+    th = gg.twinx()
     lines = [(ref, ref["s"], BEST_COLOR, 1.6, "", True)]
     if cmp is not None:
         lines.append((cmp, cs, CMP_COLOR, 1.1, "cmp_", False))
@@ -816,9 +745,11 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         mm = (x >= -back) & (x <= ahead)
         rad = _turn_radius(ch)
         sp.plot(x[mm], ch["speed"][mm], color=col, lw=lw)
-        gg.plot(x[mm], _abs_g(ch)[mm], color=col, lw=lw)
+        gg.plot(x[mm], _abs_g(ch)[mm], color=col, lw=lw, zorder=3)
         if "throttle" in ch:
-            th.plot(x[mm], ch["throttle"][mm], color=col, lw=lw)
+            if filled:
+                th.fill_between(x[mm], 0, ch["throttle"][mm], color=col, alpha=0.13, lw=0)
+            th.plot(x[mm], ch["throttle"][mm], color=col, lw=0.8, alpha=0.75)
         rr.plot(x[mm], rad[mm], color=col, lw=lw)
         if r.get(pre + "in_r") is not None:
             rmax = max(rmax, min(200.0, 4 * r[pre + "in_r"]))
@@ -845,14 +776,17 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     for axx in axs:
         axx.axvline(0, color="#777777", lw=0.7, ls=":", zorder=0)
         axx.tick_params(labelsize=8)
+    th.tick_params(labelsize=8)
     gg.axhline(LEAN_G, color="#999999", lw=0.7, ls=":")
-    th.axhline(OFF_LEVEL, color="#999999", lw=0.6, ls=":")
-    th.axhline(ADD_LEVEL, color="#999999", lw=0.6, ls=":")
     sp.set_ylabel(T["speed_kmh"], fontsize=8.5)
     gg.set_ylabel(T["lat_short"], fontsize=8.5)
     gg.set_ylim(0, max(0.6, float(_abs_g(ref)[win(ref["s"])].max()) * 1.15))
+    gg.set_zorder(th.get_zorder() + 1)   # G line and its marks above the throttle shading
+    gg.patch.set_visible(False)
     th.set_ylabel(T["throttle"], fontsize=8.5)
-    th.set_ylim(-3, 105)
+    th.set_ylim(0, 108)
+    th.grid(False)
+    th.spines["right"].set_visible(True)
     rr.set_ylabel(T["radius"], fontsize=8.5)
     rr.set_ylim(0, rmax)
     for axx in axs[:-1]:
@@ -876,7 +810,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     get = lambda k, f=1.0: (lambda p: r[p + k] * f if r.get(p + k) is not None else None)
     items = [(T["cd_vmin"], get("vmin"), "{:.0f}")]
     if has_th:
-        items.append((T["cd_off_lean"], dist("off_s", "lean_s"), "{:.0f}"))
+        items += [(T["cd_off_lean"], dist("off_s", "lean_s"), "{:.0f}"), (T["cd_off_peak"], dist("off_s", "peak_s"), "{:.0f}")]
     items += [(T["cd_lean_in"], dist("lean_s", "in_s"), "{:.0f}"), (T["cd_peak"], get("peak_g"), "{:.2f}"),
               (T["cd_inr"], get("in_r"), "{:.0f}")]
     if has_th:
@@ -1191,8 +1125,7 @@ def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, t
     _page_map(pdf, T, ref, ref_label, cmp, cmp_label, corners)
     _page_speed(pdf, T, ref, ref_label, cmp, cmp_label, corners)
     _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows)
-    _page_corners(pdf, T, ref_x, ref_label, cmp_x, cmp_label, rows)
-    no = 5 if rows else 4
+    no = 4
     _page_gg_laptimes(pdf, T, ref, laps, no=no)
     if rows:
         others = [lap_with_lead_in(df, l["i0"], l["i1"], ref["src"][3]) for l in laps

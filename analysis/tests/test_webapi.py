@@ -30,10 +30,10 @@ def test_inspect_lists_laps():
     assert info["preset"] == "generic" and not info["has_rpm"]
 
 
-def test_six_png_pages_and_text():
+def test_png_pages_and_text():
     r = run()
-    # summary, map, speed, throttle+lateral G, corner close-ups, G-G + lap times, then one page per corner (4)
-    assert len(r["pages"]) == 10
+    # summary, map, speed, throttle+lateral G, G-G + lap times, then one page per corner (4)
+    assert len(r["pages"]) == 9
     assert all(base64.b64decode(p)[:4] == PNG for p in r["pages"])
     assert r["pdf"] is None
     assert "κ" in r["text"] and "0.48" in r["text"] and "周回表" in r["text"]
@@ -68,9 +68,12 @@ def test_data_checks_flag_dead_columns_and_gaps():
 
 def test_svg_pages_for_the_phone():
     r = run(image_format="svg")
-    assert r["image_format"] == "svg" and len(r["pages"]) == 10
-    corner = base64.b64decode(r["pages"][6]).decode()  # the first corner page
+    assert r["image_format"] == "svg" and len(r["pages"]) == 9
+    svgs = [base64.b64decode(p).decode() for p in r["pages"]]
+    corner = svgs[5]  # the first corner page
     assert "Corner 1" in corner and "In-point" in corner and "Lean-in" in corner
+    assert "Close -&gt; lateral G peak" in corner and "Throttle [%]" in corner  # G and throttle on the corner page
+    assert not any("Lateral G and throttle per corner" in s for s in svgs)  # the all-corners page is gone
     svg = base64.b64decode(r["pages"][2]).decode()
     assert svg.lstrip().startswith("<?xml") and "<svg" in svg and "<path" in svg
     assert "<text" in svg  # labels are real text, drawn by the browser's own fonts
@@ -93,14 +96,14 @@ def test_main_lap_and_compare_choices():
     a, b = laps[1]["no"], laps[2]["no"]
     r = run(main_no=a, compare={"kind": "lap", "no": b})
     assert r["main_no"] == a and f"周 {b}" in r["text"]
-    assert len(run(compare={"kind": "none"})["pages"]) == 10
+    assert len(run(compare={"kind": "none"})["pages"]) == 9
     with pytest.raises(ValueError):
         run(main_no=999)
 
 
 def test_teacher_comparison():
     r = run(compare={"kind": "teacher"}, teacher={"csv": SAMPLE, "label": "T"})
-    assert len(r["pages"]) == 10 and "教師データ T" in r["text"]
+    assert len(r["pages"]) == 9 and "教師データ T" in r["text"]
 
 
 def drogger_csv():
