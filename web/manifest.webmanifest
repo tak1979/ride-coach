@@ -1,6 +1,6 @@
 {
-  "name": "ride-coach 走行解析",
-  "short_name": "ride-coach",
+  "name": "YZ250F supermoto 走行解析",
+  "short_name": "YZ250F SM解析",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -17,7 +17,7 @@ from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, long_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate
 from .loader import load_log
-from .report import (LEAN_G, TEXT, build_report, find_corners, lap_corner_rows, pick_channels, render_pngs,
+from .report import (LEAN_G, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, pick_channels, render_pngs,
                      sector_time_gaps, sector_top_speeds)
 
 
@@ -195,7 +195,7 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
     ax = long_g(df.speed.values, df.t.values)
     kappa = resolve_kappa(vehicle, rider)
     who = f"ライダー設定 {rider.get('name')}" if rider and rider.get("lean_kappa") is not None else "車種の初期値"
-    out = ["# 走行データ要約 (ride-coach)", ""]
+    out = [f"# {REPORT_TITLE['ja']}：走行データ要約", ""]
     out.append(f"車種: {vehicle.get('name', '-')}")
     out.append(f"κ(バンク時の回転上昇係数): {kappa:.2f} ({who})")
     valid = [l for l in laps if l.get("valid")]
@@ -283,7 +283,7 @@ def analyze(csv_text, options_json):
             raise ValueError("教師データから有効な周を取り出せませんでした")
         kw["teacher"] = {"df": tdf, "lap": tbest, "label": t.get("label", "")}
         cmp_desc = f"教師データ {t.get('label', '')} のベスト {fmt_time(tbest['time'])}"
-    title = o.get("title") or ("走行レポート" if lang == "ja" else "Ride report")
+    title = o.get("title") or REPORT_TITLE.get(lang, REPORT_TITLE["en"])
     fmt = o.get("image_format", "png")
     if fmt not in ("png", "svg"):
         raise ValueError(f"image_format: {fmt}")

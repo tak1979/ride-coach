@@ -8,7 +8,7 @@ import matplotlib
 from .fonts import find_japanese_font
 from .laps import best_lap, compare_lap, fmt_time, gate_min_distance, laps_by_column, laps_by_gate
 from .loader import PRESETS, load_log
-from .report import build_report
+from .report import REPORT_TITLE, build_report
 
 
 def parse_gate(text):
@@ -64,7 +64,7 @@ def run(a):
     compare_lap(laps, best_lap(laps), a.compare)  # check --compare before writing anything
     out = a.out or a.log.with_name(a.log.stem + "_report.pdf")
     out.parent.mkdir(parents=True, exist_ok=True)
-    title = a.title or ("走行レポート" if a.lang == "ja" else "Ride report")
+    title = a.title or REPORT_TITLE[a.lang]
     build_report(df, laps, out, title, a.lang, a.compare, origin=a.gate)
 
     best = best_lap(laps)

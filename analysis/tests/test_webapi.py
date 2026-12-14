@@ -74,6 +74,7 @@ def test_svg_pages_for_the_phone():
     assert "Corner 1" in corner and "In-point" in corner and "Lean-in" in corner
     assert "Close -&gt; lateral G peak" in corner and "Throttle [%]" in corner  # G and throttle on the corner page
     assert not any("Lateral G and throttle per corner" in s for s in svgs)  # the all-corners page is gone
+    assert "YZ250F supermoto ride analysis" in svgs[0]  # default report title
     svg = base64.b64decode(r["pages"][2]).decode()
     assert svg.lstrip().startswith("<?xml") and "<svg" in svg and "<path" in svg
     assert "<text" in svg  # labels are real text, drawn by the browser's own fonts

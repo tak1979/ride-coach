@@ -27,6 +27,7 @@ INK = "#1d1d1f"
 MUTE = "#666666"
 COURSE = "#d9d9d9"
 CARD_BG = "#f6f7f9"
+REPORT_TITLE = {"ja": "YZ250F supermoto 走行解析", "en": "YZ250F supermoto ride analysis"}  # default title
 OFF_LEVEL = 10.0         # throttle below this % = "throttle closed"
 # Drogger logs put the GPS position about 0.3 s behind the engine data (cross-correlation of rpm and
 # speed in the YZ250F Okegawa logs: 0.28-0.32 s); other loggers: no shift
