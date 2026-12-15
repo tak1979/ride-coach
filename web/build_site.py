@@ -3,7 +3,7 @@
     python web/build_site.py [out_dir]        (default: _site)
 
 Copies web/ (the page), analysis/ride_report/*.py (run by Pyodide in the browser), vehicles/*.json,
-riders/*.json and the made-up sample log. Writes small index files the page reads:
+riders/*.json and teachers/ (built-in teacher laps). Writes small index files the page reads:
 pyfiles.json, vehicles/index.json, riders/index.json.
 The Japanese font (M PLUS 1p, SIL OFL) is downloaded here, not stored in the repository.
 """
@@ -104,8 +104,6 @@ def build(out, font_cache=None):
         shutil.copy(ROOT / "teachers" / f"{t['id']}.csv", out / "teachers" / f"{t['id']}.csv")
     (out / "teachers" / "index.json").write_text(json.dumps(teachers, ensure_ascii=False), encoding="utf-8")
 
-    (out / "sample").mkdir()
-    shutil.copy(ROOT / "analysis" / "sample" / "sample_ride.csv", out / "sample" / "sample_ride.csv")
     fetch_fonts(out / "fonts", Path(font_cache) if font_cache else None)
     return out
 

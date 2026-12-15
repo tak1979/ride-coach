@@ -512,7 +512,6 @@ async function boot() {
   await refreshRuns();
   await persistStatus();
   $("fileInput").onchange = async (e) => { await handleFiles([...e.target.files]); e.target.value = ""; };
-  $("sampleBtn").onclick = async () => { const t = await (await fetch(v("sample/sample_ride.csv"))).text(); await addRun("sample_ride.csv（架空ログ）", t); };
   $("vehicleSel").onchange = async () => { await renderRiders(""); await saveSettings(); };
   for (const id of ["riderSel", "mainSel"]) $(id).onchange = saveSettings;
   $("teacherVehicleSel").onchange = async () => { await saveTeacherVehicle(); await updateTeacherKappaNote(); await touch(); await backupStatus(); };

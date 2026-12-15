@@ -8,7 +8,7 @@ Drogger の `*_dlogLap.dat.csv` を選ぶと、ブラウザの中だけで解析
 | `index.html` / `app.js` | 画面と動き。走行の保存（IndexedDB）、設定、結果表示、コピー用テキスト、バックアップ |
 | `sw.js` | オフライン用のキャッシュと、Android の共有（Web Share Target）の受け口 |
 | `manifest.webmanifest` | ホーム画面に追加するための設定。CSV の共有先として出る |
-| `build_site.py` | Pages に載せる一式（`_site/`）を組み立てる。`analysis/ride_report/*.py`・`vehicles/`・`riders/`・サンプル・アイコン・日本語フォント（M PLUS 1p、OFL。ビルド時にダウンロードしリポジトリには入れない）を集める |
+| `build_site.py` | Pages に載せる一式（`_site/`）を組み立てる。`analysis/ride_report/*.py`・`vehicles/`・`riders/`・`teachers/`（組み込みの教師データ）・アイコン・日本語フォント（M PLUS 1p、OFL。ビルド時にダウンロードしリポジトリには入れない）を集める |
 
 ## 使い方（利用者）
 1. ページを開き、ホーム画面に追加する（バックアップの書き出しをこまめに）。

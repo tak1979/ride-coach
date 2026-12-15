@@ -14,7 +14,7 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     monkeypatch.setattr(build_site, "fetch_fonts", lambda dest, cache: dest.mkdir(parents=True))  # no network
     out = build_site.build(tmp_path / "site")
     for name in ("index.html", "app.js", "sw.js", "manifest.webmanifest", "icon-192.png", "icon-512.png",
-                 "sample/sample_ride.csv", "ride_report/webapi.py", "vehicles/yz250f_2020.json", "riders/neil.json"):
+                 "teachers/wrr-tomin.csv", "ride_report/webapi.py", "vehicles/yz250f_2020.json", "riders/neil.json"):
         assert (out / name).exists(), name
     assert (out / "icon-192.png").read_bytes()[:4] == b"\x89PNG"
     for name in ("index.html", "app.js", "sw.js"):  # build stamp filled in everywhere
@@ -61,3 +61,5 @@ def test_no_compare_field_and_built_in_teachers_in_the_list():
     html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
     assert "cmpSel" not in html and "cmpSel" not in js and 'id="cmpNote"' in html
     assert 'li.className = "builtin"' in js and "for (const b of S.teachers)" in js
+    # no sample on the page (the made-up log stays in analysis/sample/ for the tests and the CLI)
+    assert "sampleBtn" not in html and "sampleBtn" not in js and "sample/" not in js
