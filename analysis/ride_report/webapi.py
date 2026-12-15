@@ -207,7 +207,7 @@ def _rpm_lines(df, vehicle, rider, who=""):
     `who` prefixes each line ("教師データの" for the teacher). No lines when the log has no rpm."""
     if "rpm" not in df or not df.rpm.notna().any():
         return []
-    ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
+    ay = np.zeros(len(df)) if df.attrs.get("no_lat_g") else lateral_g(df.lat.values, df.lon.values, df.t.values)
     out = [f"{who}最高回転: {df.rpm.max():.0f} rpm"]
     moving = df.speed > 30
     rng = vehicle.get("drivetrain", {}).get("usable_rpm_range")
@@ -239,6 +239,11 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None, t
     if teacher is not None:
         out.append(f"教師データの車種: {teacher['vehicle'].get('name', '-')}")
         out.append(f"教師データの κ: {_kappa_text(teacher['vehicle'], teacher.get('rider'))}")
+        lack = [w for w, gone in (("アクセル開度", "throttle" not in teacher["df"]),
+                                  ("横G・旋回半径", teacher["df"].attrs.get("no_lat_g"))) if gone]
+        if lack:
+            out.append(f"教師データの注意: 車載動画のエンジン音などから作ったデータで、{'・'.join(lack)}はありません"
+                       "（比較の表の「-」はそのため）。車速・回転数も推定値です")
     valid = [l for l in laps if l.get("valid")]
     out.append(f"周回数(有効/全体): {len(valid)} / {len(laps)}")
     out.append(f"ベストラップ: {fmt_time(best['time'])} (周 {best['no']})" if best else "ベストラップ: -")
@@ -281,7 +286,7 @@ def analyze(csv_text, options_json):
     """Run one analysis.
 
     options: {lang, title, vehicle, rider, main_no, compare: {kind: auto|lap|teacher|none, no},
-              teacher: {csv, label, vehicle?, rider?}, pdf: bool}
+              teacher: {csv, label, vehicle?, rider?, no_throttle?, no_lat_g?}, pdf: bool}
     The teacher's vehicle (default: the same as the analysed run's) is used for the teacher's gear estimate.
     Returns JSON: {pages: [base64 PNG], pdf: base64 | null, text, main_no}
     """
@@ -310,6 +315,12 @@ def analyze(csv_text, options_json):
     elif kind == "teacher":
         t = o["teacher"]
         tdf, tlaps, _ = _load(t["csv"])
+        # a log made from an onboard video's engine sound: its throttle is a dummy value and its positions are
+        # placed along a line, so the lateral G from them would be invented
+        if t.get("no_throttle") and "throttle" in tdf:
+            tdf = tdf.drop(columns="throttle")
+        if t.get("no_lat_g"):
+            tdf.attrs["no_lat_g"] = True
         tbest = best_lap(tlaps)
         if tbest is None:
             raise ValueError("教師データから有効な周を取り出せませんでした")

@@ -1,0 +1,4 @@
+[
+  {"id": "wrr-tomin", "name": "WRR-tomin", "vehicle": "wr250r", "no_throttle": true, "no_lat_g": true},
+  {"id": "smr-tomin", "name": "SMR-tomin", "vehicle": "ktm690smcr", "no_throttle": true, "no_lat_g": true}
+]

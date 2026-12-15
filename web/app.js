@@ -46,7 +46,7 @@ const setMeta = (key, value) => tx("meta", "readwrite", (s) => s.put({ key, valu
 const touch = () => setMeta("changedAt", Date.now());
 
 // ---------- state ----------
-const S = { runs: [], teacherId: null, selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null };
+const S = { runs: [], teachers: [], teacherId: null, selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null };
 
 async function fetchJson(url) { const r = await fetch(v(url)); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
 const vehicleData = async (id) => (S.vehCache[id] ||= await fetchJson(`vehicles/${id}.json`));
@@ -271,19 +271,30 @@ function renderCompareOptions() {
   for (const l of laps) items.push(lapItem(`lap:${l.no}`, `同じ走行の 周 ${l.no}　${l.text}`, l));
   const t = S.runs.find((r) => r.id === S.teacherId);
   if (t && t.id !== run.id) items.push(["teacher", `教師データ：${t.name}（そのベストラップ）`]);
+  for (const b of S.teachers) {
+    const bv = S.vehicles.find((x) => x.id === b.vehicle);
+    items.push([`builtin:${b.id}`, `組み込みの教師：${b.name}（${bv ? bv.name : b.vehicle}）`]);
+  }
   items.push(["none", "比較しない"]);
   const c = run.settings.compare;
-  fillSelect($("cmpSel"), items, c ? (c.kind === "lap" ? `lap:${c.no}` : c.kind) : "auto");
+  fillSelect($("cmpSel"), items, c ? (c.kind === "lap" ? `lap:${c.no}` : c.kind === "builtin" ? `builtin:${c.id}` : c.kind) : "auto");
 }
 // the teacher's vehicle is kept on the teacher run itself (its settings.vehicle), so it follows that run
 // to every analysis it is compared with, and is the same choice as when that run is analysed on its own
 const teacherRun = () => S.runs.find((r) => r.id === S.teacherId);
+// a built-in teacher (teachers/) comes with its own vehicle, which cannot be changed
+const builtinTeacher = () => {
+  const cv = $("cmpSel").value;
+  return cv.startsWith("builtin:") ? S.teachers.find((b) => b.id === cv.slice(8)) || null : null;
+};
 function renderTeacherVehicle() {
   const t = teacherRun();
-  const on = $("cmpSel").value === "teacher" && !!t && S.vehicles.length > 0;
+  const b = builtinTeacher();
+  const on = S.vehicles.length > 0 && (b || ($("cmpSel").value === "teacher" && !!t));
   $("teacherVehBox").hidden = !on;
   if (!on) return;
-  fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), t.settings.vehicle || $("vehicleSel").value);
+  fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), b ? b.vehicle : t.settings.vehicle || $("vehicleSel").value);
+  $("teacherVehicleSel").disabled = !!b;
 }
 async function teacherRider(t, veh) {
   // the teacher run's own rider setting, only when it was made for this vehicle
@@ -292,8 +303,17 @@ async function teacherRider(t, veh) {
   return r && (!r.vehicle || r.vehicle === veh) ? await riderData(rid) : null;
 }
 async function updateTeacherKappaNote() {
+  if ($("teacherVehBox").hidden) return;
+  const b = builtinTeacher();
+  if (b) {
+    const v = await vehicleData(b.vehicle);
+    const lack = [b.no_throttle && "アクセル開度", b.no_lat_g && "横G"].filter(Boolean);
+    $("teacherKappaNote").textContent = `組み込みデータの車種（変えられません）。教師の κ = ${v.lean_kappa}（車種の初期値）`
+      + (lack.length ? `。${b.name} は車載動画の音から作ったデータで、${lack.join("・")}はありません` : "");
+    return;
+  }
   const t = teacherRun();
-  if ($("teacherVehBox").hidden || !t) return;
+  if (!t) return;
   const veh = $("teacherVehicleSel").value;
   const v = await vehicleData(veh);
   const r = await teacherRider(t, veh);
@@ -302,7 +322,7 @@ async function updateTeacherKappaNote() {
 }
 async function saveTeacherVehicle() {
   const t = teacherRun();
-  if (!t || $("teacherVehBox").hidden) return;
+  if (!t || $("teacherVehBox").hidden || $("cmpSel").value !== "teacher") return;
   const veh = $("teacherVehicleSel").value;
   if (t.settings.vehicle !== veh) {
     t.settings = { ...t.settings, vehicle: veh };
@@ -326,7 +346,8 @@ async function saveSettings() {
     vehicle: $("vehicleSel").value,
     rider: $("riderSel").value,
     mainNo: $("mainSel").value === "" ? null : Number($("mainSel").value),
-    compare: cv.startsWith("lap:") ? { kind: "lap", no: Number(cv.slice(4)) } : { kind: cv },
+    compare: cv.startsWith("lap:") ? { kind: "lap", no: Number(cv.slice(4)) }
+      : cv.startsWith("builtin:") ? { kind: "builtin", id: cv.slice(8) } : { kind: cv },
   };
   await putRun(run);
   renderTeacherVehicle();
@@ -349,6 +370,14 @@ async function runAnalysis(withPdf) {
     if (!t) { alert("教師データが選ばれていません"); return; }
     const tv = t.settings.vehicle || st.vehicle;
     opts.teacher = { csv: t.csv, label: t.name.replace(/\.[^.]+$/, ""), vehicle: await vehicleData(tv), rider: await teacherRider(t, tv) };
+  } else if (st.compare.kind === "builtin") {
+    const b = S.teachers.find((x) => x.id === st.compare.id);
+    if (!b) { alert("組み込みの教師データが見つかりません"); return; }
+    const res = await fetch(v(`teachers/${b.id}.csv`));
+    if (!res.ok) { alert("組み込みの教師データを読めませんでした"); return; }
+    opts.compare = { kind: "teacher" };
+    opts.teacher = { csv: await res.text(), label: b.name, vehicle: await vehicleData(b.vehicle), rider: null,
+                     no_throttle: !!b.no_throttle, no_lat_g: !!b.no_lat_g };
   }
   $("runBtn").disabled = true;
   $("runMsg").textContent = "解析しています…（数秒〜十数秒）";
@@ -468,6 +497,7 @@ async function boot() {
   try {
     S.vehicles = await fetchJson("vehicles/index.json");
     S.riders = await fetchJson("riders/index.json");
+    S.teachers = await fetchJson("teachers/index.json").catch(() => []);
   } catch (e) { $("engineMsg").textContent = "車種の一覧を読めませんでした: " + e.message; }
   await refreshRuns();
   await persistStatus();

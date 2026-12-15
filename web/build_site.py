@@ -97,6 +97,13 @@ def build(out, font_cache=None):
             items.append({"id": p.stem, "name": data.get("name", p.stem), "vehicle": data.get("vehicle")})
         (d / "index.json").write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
 
+    # built-in teacher laps: the list as written, and each CSV it names
+    (out / "teachers").mkdir()
+    teachers = json.loads((ROOT / "teachers" / "teachers.json").read_text(encoding="utf-8"))
+    for t in teachers:
+        shutil.copy(ROOT / "teachers" / f"{t['id']}.csv", out / "teachers" / f"{t['id']}.csv")
+    (out / "teachers" / "index.json").write_text(json.dumps(teachers, ensure_ascii=False), encoding="utf-8")
+
     (out / "sample").mkdir()
     shutil.copy(ROOT / "analysis" / "sample" / "sample_ride.csv", out / "sample" / "sample_ride.csv")
     fetch_fonts(out / "fonts", Path(font_cache) if font_cache else None)

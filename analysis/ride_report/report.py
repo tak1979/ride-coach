@@ -72,6 +72,8 @@ TEXT = {
                         "（コースの一部を通っていない等。タイムに関係なく除外）／遅い周＝アウトラップ・ピット等",
         "meta": "{n}周を記録（有効 {v} 周）／位置・速度は GPS、G は GPS から計算した推定値",
         "veh": "／車種: {main}", "veh_t": "（教師: {t}）",
+        "missing": "比較の {label} には {what} のデータが\nないので、その線・値は描いていません。",
+        "m_thr": "アクセル開度", "m_latg": "横G（旋回半径も）", "m_sep": "・",
         "more": "ほか {n} 周は省略",
         "map": "走行ライン", "map_take": "最高速 {vmax:.0f} km/h ／ 最低速 {vmin:.0f} km/h",
         "speed_kmh": "速度 [km/h]",
@@ -129,6 +131,8 @@ TEXT = {
                         "(part of the course cut; excluded whatever the time) / slow = out-lap, pit, ...",
         "meta": "{n} laps recorded ({v} valid) / position and speed from GPS, G estimated from GPS",
         "veh": " / bike: {main}", "veh_t": " (teacher: {t})",
+        "missing": "The compared lap {label} has no {what} data,\nso those lines and values are not drawn.",
+        "m_thr": "throttle", "m_latg": "lateral G (nor path radius)", "m_sep": " or ",
         "more": "{n} more laps not shown",
         "map": "Riding line", "map_take": "Top {vmax:.0f} km/h / slowest {vmin:.0f} km/h",
         "speed_kmh": "Speed [km/h]",
@@ -199,6 +203,10 @@ def lap_channels(df, i0, i1, origin):
             th = np.interp(t - lead, t, th)
         ch["throttle"] = th
         ch["throttle_lead"] = lead
+    if df.attrs.get("no_lat_g"):
+        # a log whose positions are not measured (placed along a line from speed alone): the lateral G from them
+        # would be invented, so it is left out, and with it the path radius and the corner G landmarks
+        ch["ay"] = None
     return ch
 
 
@@ -350,7 +358,7 @@ def _card(fig, x, y, w, h, name, value, color, sub=None):
 
 # ---------------------------------------------------------------- pages
 
-def _page_summary(pdf, T, df, laps, best, title, vehicles=None):
+def _page_summary(pdf, T, df, laps, best, title, vehicles=None, missing=None):
     fig = plt.figure(figsize=A4_LANDSCAPE)
     fig.text(0.035, 0.935, f"{title}　{T['summary']}", fontsize=20, weight="bold", color=INK, va="center")
     valid = [l for l in laps if l.get("valid")]
@@ -378,6 +386,10 @@ def _page_summary(pdf, T, df, laps, best, title, vehicles=None):
         _card(fig, 0.035, y, 0.36, h, name, value, color)
         y -= h + gap
     _note(fig, T["g_note"], y=0.03)
+    if missing:  # a compared lap that lacks some channels (made from an onboard video's engine sound)
+        label, what = missing
+        fig.text(0.035, 0.075, T["missing"].format(label=label, what=what), fontsize=8, color=CMP_COLOR,
+                 linespacing=1.5, va="bottom")
 
     if laps:
         x0, x1 = 0.44, 0.965
@@ -730,7 +742,8 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
 
 
 def _abs_g(ch):
-    return np.abs(ch["ay"])
+    """|lateral G|; all NaN (nothing drawn) for a lap without lateral G."""
+    return np.full(len(ch["s"]), np.nan) if ch.get("ay") is None else np.abs(ch["ay"])
 
 
 def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3):
@@ -1013,7 +1026,9 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     # the lines keep to the lower two thirds; the band above holds the peak callouts and the close -> peak arrow
     gtop = float(_abs_g(ref)[win(ref["s"])].max())
     if cmp is not None and np.any(win(cs)):
-        gtop = max(gtop, float(_abs_g(cmp)[win(cs)].max()))
+        cg = _abs_g(cmp)[win(cs)]
+        if np.isfinite(cg).any():
+            gtop = max(gtop, float(np.nanmax(cg)))
     gg.set_ylim(0, max(0.6, gtop) * HEAD)
     gg.set_zorder(th.get_zorder() + 1)   # G line and its marks above the throttle lines
     gg.patch.set_visible(False)
@@ -1203,7 +1218,7 @@ G0 = 9.81
 
 def _turn_radius(ch):
     """Radius of the path [m] = v^2 / (|lateral G| * g); NaN where |lateral G| <= LEAN_G (nearly straight)."""
-    a = np.abs(ch["ay"])
+    a = _abs_g(ch)
     v = ch["speed"] / 3.6
     with np.errstate(divide="ignore", invalid="ignore"):
         return np.where(a > LEAN_G, v ** 2 / (np.maximum(a, 1e-3) * G0), np.nan)
@@ -1340,6 +1355,19 @@ def corner_rows(ref, cmp=None, window_m=40.0, corners=None):
     return rows
 
 
+def _missing_text(T, teacher):
+    """(label, what is missing) for a teacher log without throttle or lateral G, else None."""
+    if teacher is None:
+        return None
+    tdf = teacher["df"]
+    what = []
+    if "throttle" not in tdf:
+        what.append(T["m_thr"])
+    if tdf.attrs.get("no_lat_g"):
+        what.append(T["m_latg"])
+    return (teacher["label"], T["m_sep"].join(what)) if what else None
+
+
 def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False, vehicles=None):
     with matplotlib.rc_context(STYLE):
         _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no, teacher, no_compare, vehicles)
@@ -1356,7 +1384,7 @@ def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, t
     """
     T = TEXT[lang]
     best = best_lap(laps)
-    _page_summary(pdf, T, df, laps, best, title, vehicles)
+    _page_summary(pdf, T, df, laps, best, title, vehicles, _missing_text(T, teacher))
     if best is None:
         ch = lap_channels(df, 0, len(df) - 1, origin)
         fig = plt.figure(figsize=A4_LANDSCAPE)

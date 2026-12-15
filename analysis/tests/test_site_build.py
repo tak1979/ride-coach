@@ -24,6 +24,12 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     veh = json.loads((out / "vehicles" / "index.json").read_text(encoding="utf-8"))
     assert veh[0]["id"] == "yz250f_2020"  # the default for a new run
     assert {v["id"] for v in veh} >= {"yz250f_2020", "wr250x", "wr250r", "ktm690smcr"}
+    # built-in teachers: the list, each CSV it names, and a vehicle that exists
+    tl = json.loads((out / "teachers" / "index.json").read_text(encoding="utf-8"))
+    assert {t["name"] for t in tl} == {"WRR-tomin", "SMR-tomin"}
+    for t in tl:
+        assert (out / "teachers" / f"{t['id']}.csv").exists() and t["vehicle"] in {v["id"] for v in veh}
+        assert t["no_throttle"] and t["no_lat_g"]
     assert json.loads((out / "riders" / "index.json").read_text(encoding="utf-8"))[0]["vehicle"] == "yz250f_2020"
     manifest = json.loads((out / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert manifest["share_target"]["method"] == "POST"

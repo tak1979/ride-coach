@@ -129,6 +129,20 @@ def test_pwa_and_text_exclude_cut_laps_and_say_why():
     assert "距離不足" in summary  # reason shown in the lap table of the report
 
 
-def test_few_laps_skip_the_distance_check():
+def test_one_or_two_laps_are_measured_against_the_longest():
+    # with one or two laps there is no median: the longest lap is the full course
     laps = _laps([46.0, 34.1], {1})
-    assert all(l.get("reason") != "short" for l in laps)  # no usual distance to compare with
+    assert [l["valid"] for l in laps] == [True, False] and laps[1]["reason"] == "short"
+    assert [l["valid"] for l in _laps([46.0], set())] == [True]
+    out = _laps([70.0, 46.0], set())  # an out-lap of full length and one lap: the out-lap is slow, not the lap
+    assert [l.get("reason") for l in out] == ["slow", None]
+
+
+def test_one_full_lap_after_the_part_before_the_line_is_valid():
+    # a log that starts part-way round (the end of the previous lap) and then has one full lap: before, the
+    # median of the two (part + full) made the full lap "slow" and nothing could be compared with it
+    df = make_log([46.0, 46.0], set())
+    df = df[(df.lap > 0) | (df.time >= 46.0 * 0.7)]
+    laps = webapi._load(_csv(df))[1]
+    assert [(l["no"], l["valid"], l.get("reason")) for l in laps] == [(0, False, "short"), (1, True, None)]
+    assert best_lap(laps)["no"] == 1

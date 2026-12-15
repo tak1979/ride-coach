@@ -153,6 +153,31 @@ def test_teacher_has_its_own_vehicle():
     assert "教師データ" not in text
 
 
+def test_teacher_without_throttle_and_lateral_g():
+    """A teacher made from an onboard video's sound: its dummy throttle and invented lateral G are left out."""
+    from ride_report.laps import best_lap
+    from ride_report.report import TEXT, lap_corner_rows, pick_channels
+    csv = drogger_csv()  # made-up log, used for both runs
+    o = {"lang": "ja", "vehicle": VEHICLE, "image_format": "svg", "compare": {"kind": "teacher"},
+         "teacher": {"csv": csv, "label": "T", "no_throttle": True, "no_lat_g": True}}
+    r = json.loads(webapi.analyze(csv, json.dumps(o)))
+    assert "教師データの注意" in r["text"] and "アクセル開度・横G・旋回半径はありません" in r["text"]
+    page1 = base64.b64decode(r["pages"][0]).decode()
+    assert "比較の T には アクセル開度・横G（旋回半径も） のデータが" in page1
+    assert json.loads(webapi.analyze(csv, json.dumps({**o, "lang": "en", "pdf": True})))["pdf"]
+
+    df, laps, origin = webapi._load(csv)
+    tdf = df.drop(columns="throttle")
+    tdf.attrs["no_lat_g"] = True
+    teacher = {"df": tdf, "lap": best_lap(laps), "label": "T"}
+    _, ref, _, cmp, _ = pick_channels(TEXT["ja"], df, laps, None, origin, teacher=teacher)
+    assert cmp["ay"] is None and "throttle" not in cmp and ref["ay"] is not None
+    rows, _, _ = lap_corner_rows(ref, cmp)
+    assert rows and any("cmp_vmin" in row for row in rows)  # speeds are still compared
+    assert not any(row.get(k) is not None for row in rows for k in ("cmp_peak_g", "cmp_off_s", "cmp_in_r"))
+    assert any(row.get("peak_g") is not None for row in rows)  # the analysed lap keeps its own
+
+
 def test_estimate_gear_lean_correction():
     # Upright 4th gear, and the same wheel speed leaning: rpm is higher but the gear stays 4th.
     up = estimate_gear([126 * 100], [100], [0.0], VEHICLE)

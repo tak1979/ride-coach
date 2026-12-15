@@ -64,15 +64,24 @@ def _mark_valid(laps, slow_factor, df=None, dist_tol=DIST_TOL):
     if not laps:
         return laps
     med = float(np.median([l["time"] for l in laps]))
-    dmed = None
+    dmed = dfull = None
     if df is not None and {"lat", "lon"} <= set(df.columns):
         for l in laps:
             l["dist"] = lap_distance(df, l["i0"], l["i1"])
-        if len(laps) >= 3:  # with fewer laps there is no "usual" distance to compare with
+        if len(laps) >= 3:
             dmed = float(np.median([l["dist"] for l in laps]))
+        else:
+            # with one or two laps there is no "usual" lap: the longest one is taken as the full course, and the
+            # quickest lap of full length as the usual time (a log of one full lap plus the part before the line
+            # would otherwise have its full lap called slow against a median of the two)
+            dfull = max(l["dist"] for l in laps)
+            full = [l["time"] for l in laps if l["dist"] >= dfull * (1 - dist_tol)]
+            med = min(full) if dfull > 0 else med
     for l in laps:
         reason = None
-        if dmed and abs(l["dist"] / dmed - 1) >= dist_tol:
+        if dfull and l["dist"] < dfull * (1 - dist_tol):
+            reason = "short"
+        elif dmed and abs(l["dist"] / dmed - 1) >= dist_tol:
             reason = "short" if l["dist"] < dmed else "long"
         elif l["time"] > med * slow_factor:
             reason = "slow"
