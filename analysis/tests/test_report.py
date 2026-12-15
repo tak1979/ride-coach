@@ -182,6 +182,40 @@ class _OverlapSink:
                         tb = Bbox([[tb.x0, tb.y0 - h], [tb.x1, tb.y1 + h]])
                     if lb.overlaps(tb):
                         self.problems.append((self.pages, lab.get_text(), t.get_text()))
+        self._texts_apart(fig, r)
+
+    def _texts_apart(self, fig, r, grow=0.3):
+        """No two texts on the page touch (legend entries, callouts, table cells, notes ...), each widened by
+        `grow` on the side it grows to (its alignment), and none runs off the page."""
+        from matplotlib.text import Text
+        from matplotlib.transforms import Bbox
+
+        hidden = set()  # tick labels that are not drawn: out of the view, minor, or of an axes turned off
+        for ax in fig.axes:
+            for axis in (ax.xaxis, ax.yaxis):
+                lo, hi = sorted(axis.get_view_interval())
+                for t, loc in zip(axis.get_majorticklabels(), axis.get_majorticklocs()):
+                    if not ax.axison or not lo - 1e-9 <= loc <= hi + 1e-9:
+                        hidden.add(id(t))
+                hidden.update(id(t) for t in axis.get_minorticklabels())
+        boxes = []
+        for t in fig.findobj(Text):
+            if id(t) in hidden or not t.get_visible() or not t.get_text().strip() or t.get_text().startswith("$"):
+                continue
+            bb = t.get_window_extent(r)
+            if bb.width < 1:
+                continue
+            fb = fig.bbox
+            if bb.x0 < fb.x0 or bb.x1 > fb.x1 or bb.y0 < fb.y0 or bb.y1 > fb.y1:
+                self.problems.append((self.pages, t.get_text(), "off the page"))
+            w, ha = bb.width * grow, t.get_horizontalalignment()
+            dx0, dx1 = (0, w) if ha == "left" else (w, 0) if ha == "right" else (w / 2, w / 2)
+            boxes.append((t.get_text(), Bbox([[bb.x0 - dx0, bb.y0], [bb.x1 + dx1, bb.y1]]), bb))
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                (ta, ga, ba), (tb_, gb, bb_) = boxes[i], boxes[j]
+                if ga.overlaps(bb_) or gb.overlaps(ba):
+                    self.problems.append((self.pages, ta, tb_))
 
 
 def test_axis_labels_clear_the_tick_numbers():
@@ -201,6 +235,13 @@ def test_axis_labels_clear_the_tick_numbers():
             _build(sink, df, laps, "t", lang, None, origin)
         assert sink.pages == 9
         assert sink.problems == [], (lang, sink.problems)
+    # a long teacher name in the legends beside the graphs
+    from ride_report.laps import best_lap
+    t = {"df": df, "lap": best_lap(laps), "label": "長い名前のライダー2026-11-01_5_dlogLap"}
+    with matplotlib.rc_context({"font.family": font} if font else {}):
+        sink = _OverlapSink()
+        _build(sink, df, laps, "t", "ja" if font else "en", None, origin, teacher=t)
+    assert sink.problems == [], sink.problems
 
 
 def test_no_corners_no_callouts():

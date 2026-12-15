@@ -5,6 +5,7 @@ one-line takeaway in red, frameless legends, the course as a light grey band wit
 boxes, and dotted corner lines on the distance graphs. Riders/laps are told apart by colour only.
 """
 import io
+import unicodedata
 
 import matplotlib
 
@@ -78,7 +79,7 @@ TEXT = {
         "lat_axis": "横G [G]（＋左 / −右）", "long_axis": "前後G [G]（＋加速 / −減速＝エンブレ＋ブレーキ）",
         "laptimes": "ラップタイムの推移", "valid": "有効な周", "invalid": "遅い周（除外）", "sec": "ラップタイム [秒]",
         "best_mark": "ベスト", "hidden": "除外した {n} 周は表示していません（{nos}）",
-        "gap_lbl": "+{d:.2f}", "valid_gap": "有効な周（数字＝ベストとの差 [秒]）", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
+        "gap_lbl": "+{d:.2f}", "valid_gap": "有効な周\n（数字＝ベスト\nとの差 [秒]）", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
         "nolaps": "周回を分けられませんでした。--gate でスタート/フィニッシュ地点を指定してください。ログ全体を1本として描きます。",
         "nolaps_title": "周回を分けられませんでした",
         "tg_title": "アクセル開度と横G（距離ごと）", "tg_take": "開け始めの横G＝ピークの {p:.0f}%（中央値）",
@@ -97,10 +98,11 @@ TEXT = {
         "cd_note": "記号の塗り＝{ref}、白抜き＝比較。灰色の細線＝ほかの有効な周の走行ライン（コース幅の使い方の目安。縁石・路面の端はデータにない）。"
                    "寝かし始め＝横Gのピークから手前へ戻って 0.3 G に達した点、インの点＝旋回半径（速度²÷横G）が最小の点、開け足し＝開度20%以上が8m続く最初の点。"
                    "位置は GPS（約1 m の誤差）、横G・半径は推定値。ブレーキ操作はデータにない{lead}",
-        "cd_off_far": "◀ 閉じた位置はこの図より手前（最低速の点の {d:.0f} m 手前）",
+        "cd_off_far": "◀ 閉じた位置はこの図より手前\n（最低速の点の {d:.0f} m 手前）",
         "cd_lead": "。Drogger のログは開度を 0.3 秒あとの GPS 位置に合わせて描いている（GPS の遅れ）",
         "cz_x": "最低速の点からの距離 [m]", "cz_fill": "塗り・細線＝アクセル開度（右の軸）",
         "cd_off_peak": "閉じる→横Gピーク [m]",
+        "op_leg": "閉じる→横Gピーク\nの距離 [m]", "op_arrow": "閉じる→ピーク {d:.0f} m",
         "whole": "ログ全体", "teacher": "教師",
         "g_note": "G は GPS の位置と速度から計算した推定値です（約 0.5 秒の平滑化のため、実際より小さめに出ます）",
     },
@@ -130,7 +132,7 @@ TEXT = {
         "lat_axis": "Lateral G (+left / -right)", "long_axis": "Longitudinal G (+accel / -decel = engine brake + brakes)",
         "laptimes": "Lap times", "valid": "Valid", "invalid": "Slow (excluded)", "sec": "Lap time [s]",
         "best_mark": "Best", "hidden": "{n} excluded lap(s) not shown ({nos})",
-        "gap_lbl": "+{d:.2f}", "valid_gap": "Valid laps (number = gap to best [s])", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
+        "gap_lbl": "+{d:.2f}", "valid_gap": "Valid laps\n(number = gap\nto best [s])", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
         "nolaps": "Could not split into laps. Give the start/finish point with --gate. The whole log is drawn as one run.",
         "nolaps_title": "Could not split into laps",
         "tg_title": "Throttle and lateral G by distance", "tg_take": "Lateral G at throttle-open = {p:.0f}% of peak (median)",
@@ -151,10 +153,11 @@ TEXT = {
                    "track edges are not in the data). Lean-in = walking back from the lateral-G peak, where it reaches 0.3 G; in-point = smallest "
                    "path radius (speed^2 / lateral G); opens further = first point with throttle >= 20% for 8 m. Positions from GPS (about 1 m "
                    "error), lateral G and radius estimated. Brake input is not logged{lead}",
-        "cd_off_far": "< throttle closed before this view ({d:.0f} m before the slowest point)",
+        "cd_off_far": "< throttle closed before this view\n({d:.0f} m before the slowest point)",
         "cd_lead": ". Drogger logs: throttle drawn at the GPS position 0.3 s later (GPS lag)",
         "cz_x": "Distance from the slowest point [m]", "cz_fill": "Shaded / thin line = throttle (right axis)",
         "cd_off_peak": "Close -> lateral G peak [m]",
+        "op_leg": "Close -> lateral G\npeak distance [m]", "op_arrow": "Close -> peak {d:.0f} m",
         "whole": "Whole log", "teacher": "Teacher",
         "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
     },
@@ -256,9 +259,16 @@ def _header(fig, no, title, take=None):
     """Numbered dark badge + title + red takeaway, with a heavy rule under them."""
     fig.text(0.035, 0.944, f" {no} ", fontsize=12, color="white", weight="bold", va="center",
              bbox=dict(boxstyle="square,pad=0.25", fc=INK, ec="none"))
-    fig.text(0.075, 0.944, title, fontsize=17, weight="bold", color=INK, va="center")
+    tt = fig.text(0.075, 0.944, title, fontsize=17, weight="bold", color=INK, va="center")
     if take:
-        fig.text(0.965, 0.944, take, fontsize=11.5, weight="bold", color=RED, va="center", ha="right")
+        tk = fig.text(0.965, 0.944, take, fontsize=11.5, weight="bold", color=RED, va="center", ha="right")
+        # keep a clear gap even if the text is drawn ~30% wider (phone fonts): shrink the takeaway if needed
+        r = fig.canvas.get_renderer()
+        w_t = tt.get_window_extent(r).width / fig.bbox.width
+        w_k = tk.get_window_extent(r).width / fig.bbox.width
+        room = (0.965 - 0.075) / 1.3 - w_t - 0.02
+        if w_k > room:
+            tk.set_fontsize(max(8.0, 11.5 * room / w_k))
     fig.add_artist(Line2D([0.035, 0.965], [0.912, 0.912], lw=2.5, color=INK, transform=fig.transFigure))
 
 
@@ -391,6 +401,55 @@ def _draw_course(ax, ch, corners, lw_base=12):
     return ext
 
 
+def _units(text):
+    """Rough drawn width: full-width (Japanese) characters count 2, others 1."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def _wrap(label, width=20):
+    """Legend text in short lines for the narrow column beside the graphs.
+
+    Breaks first at the bracket ('周 12 (0:45.700)' -> '周 12' / '(0:45.700)'), then any line still wider
+    than `width` units at a space, '_' or '-' (or anywhere). On a phone the text may be drawn wider than it
+    was laid out, so short lines in one column keep the entries apart and on the page."""
+    lines = []
+    for part in label.split("\n"):
+        k = next((part.find(b) for b in ("（", " (") if part.find(b) > 0), -1)
+        pieces = [part[:k].rstrip(), part[k:].lstrip()] if k > 0 and "\n" not in label else [part]
+        for p in pieces:
+            while _units(p) > width + 2:  # a closing bracket alone on a line looks broken
+                cut, u = 0, 0
+                for i, c in enumerate(p):
+                    u += _units(c)
+                    if u > width:
+                        break
+                    cut = i + 1
+                brk = max(p.rfind(ch, 0, cut) for ch in " _-")
+                cut = brk + 1 if brk > cut // 2 else cut
+                lines.append(p[:cut].rstrip())
+                p = p[cut:].lstrip()
+            lines.append(p)
+    return "\n".join(lines)
+
+
+def _side_legend(ax, handles, labels=None, y=1.0, **kw):
+    """One-column legend to the right of the axes (outside the plotting area)."""
+    labels = [h.get_label() for h in handles] if labels is None else labels
+    o = dict(loc="upper left", bbox_to_anchor=(1.012, y), ncol=1, fontsize=8, borderaxespad=0.0,
+             handlelength=1.6, labelspacing=0.7, frameon=False)
+    o.update(kw)
+    leg = ax.legend(handles, [_wrap(t) for t in labels], **o)
+    _spaced(leg)
+    return leg
+
+
+def _spaced(leg):
+    """A little more room between the lines of one legend entry (Japanese fonts draw tall on phones)."""
+    for t in leg.get_texts():
+        t.set_linespacing(1.35)
+    return leg
+
+
 def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
     corners = find_corners(ch) if corners is None else corners
     fig = plt.figure(figsize=A4_LANDSCAPE)
@@ -474,7 +533,8 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
         take = T["take_gap"].format(d=cmp["t"][-1] - ref["t"][-1])
     fig = plt.figure(figsize=A4_LANDSCAPE)
     _header(fig, no, T["speed_title"], take or T["take_nocmp"])
-    gs = fig.add_gridspec(n, 1, height_ratios=ratios, left=0.085, right=0.97, top=0.84, bottom=0.12, hspace=0.25)
+    # right edge leaves a column for the legends beside the graphs
+    gs = fig.add_gridspec(n, 1, height_ratios=ratios, left=0.085, right=0.83, top=0.84, bottom=0.12, hspace=0.25)
     axes = [fig.add_subplot(gs[0])]
     for k in range(1, n):
         axes.append(fig.add_subplot(gs[k], sharex=axes[0]))
@@ -491,15 +551,17 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
     lo = min(np.nanmin(ref["speed"]), np.nanmin(cmp["speed"]) if cmp is not None else np.inf)
     a.set_ylim(lo - 12, a.get_ylim()[1])
     _corner_ticks(a, corners)
-    a.legend(loc="lower left", bbox_to_anchor=(0.0, 1.04), ncol=2)
+    _side_legend(a, a.get_lines()[:2 if cmp is not None else 1], fontsize=8.5)
     k = 1
     if cmp is not None:
         s, dt = time_delta(ref, cmp)
-        axes[k].plot(s, dt, color=CMP_COLOR, lw=1.4, label=f"{cmp_label} − {ref_label}  {T['delta_leg']}")
+        h = axes[k].plot(s, dt, color=CMP_COLOR, lw=1.4)[0]
         axes[k].fill_between(s, 0, dt, where=dt > 0, color=RED, alpha=0.10, lw=0)
         axes[k].axhline(0, color="#888888", lw=0.8)
         axes[k].set_ylabel(T["delta"], fontsize=9)
-        axes[k].legend(loc="upper left")
+        short = lambda lb: lb.split(" (")[0]
+        _spaced(axes[k].legend([h], [_wrap(f"{short(cmp_label)}\n− {short(ref_label)}\n{T['delta_leg']}")], loc="upper left",
+                       bbox_to_anchor=(1.012, 1.0), fontsize=8, borderaxespad=0.0, handlelength=1.6, frameon=False))
         _corner_ticks(axes[k], corners, top=False)
         k += 1
     if has_thr:
@@ -513,7 +575,7 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
         t.set_ylabel(T["throttle"], fontsize=9)
         t.set_ylim(-5, 108)
         if len(off):  # colours are in the top legend; here only the marker
-            t.legend(handles=t.get_lines()[-1:], loc="lower right", bbox_to_anchor=(1.0, 1.0), fontsize=8)
+            _side_legend(t, t.get_lines()[-1:])
         _corner_ticks(t, corners, top=False)
     for x in axes[:-1]:
         x.tick_params(labelbottom=False)
@@ -536,6 +598,8 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         a.text(r * 0.707, r * 0.707, f"{r:.1f}G", fontsize=7, color="#888888")
     a.set_xlim(-lim, lim)
     a.set_ylim(-lim, lim)
+    # the lowest y number would sit on the lowest x number in the bottom-left corner
+    a.set_yticks([v for v in a.get_yticks() if -lim + 1e-9 < v <= lim + 1e-9])
     a.set_aspect("equal")
     a.axhline(0, color="#888888", lw=0.8)
     a.axvline(0, color="#888888", lw=0.8)
@@ -547,7 +611,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     cb.set_label(T["speed_kmh"], fontsize=8.5, labelpad=6)
     cb.outline.set_visible(False)
 
-    b = fig.add_axes([0.56, 0.18, 0.41, 0.66])
+    b = fig.add_axes([0.56, 0.18, 0.28, 0.66])  # legend in the column to its right
     shown = [l for l in laps if l["valid"]]
     if shown:
         # only the valid laps: slow laps (out-lap, pit) would stretch the scale and hide the gaps that matter
@@ -571,8 +635,9 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         b.set_xlabel(T["lap"])
         b.set_ylabel(T["sec"], labelpad=14)  # lap-time ticks (e.g. 36.25) are the widest numbers in the report
         b.set_title(T["laptimes"], loc="left", weight="bold")
-        b.legend(handles=[Rectangle((0, 0), 1, 1, color=CMP_COLOR), Rectangle((0, 0), 1, 1, color=BEST_COLOR)],
-                 labels=[T["best_mark"], T["valid_gap"]], loc="upper right", ncol=2)
+        _spaced(b.legend(handles=[Rectangle((0, 0), 1, 1, color=CMP_COLOR), Rectangle((0, 0), 1, 1, color=BEST_COLOR)],
+                 labels=[T["best_mark"], T["valid_gap"]], loc="upper left", bbox_to_anchor=(1.02, 1.0), ncol=1,
+                 fontsize=8, borderaxespad=0.0, labelspacing=0.9, frameon=False))
         b.grid(False, axis="x")
         hidden = [l for l in laps if not l["valid"]]
         if hidden:
@@ -603,7 +668,7 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
     ratios = [r["open_ratio"] for r in rows if r.get("open_ratio") is not None]
     take = T["tg_take"].format(p=100 * float(np.median(ratios))) if ratios else None
     _header(fig, no, T["tg_title"], take)
-    gs = fig.add_gridspec(2, 1, height_ratios=[1, 1.25], left=0.085, right=0.97, top=0.84, bottom=0.12, hspace=0.22)
+    gs = fig.add_gridspec(2, 1, height_ratios=[1, 1.25], left=0.085, right=0.83, top=0.84, bottom=0.12, hspace=0.22)
     th = fig.add_subplot(gs[0])
     g = fig.add_subplot(gs[1], sharex=th)
     scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
@@ -636,13 +701,22 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
     g.set_ylim(0, max(0.5, float(_abs_g(ref).max()) * 1.15))
     _corner_ticks(th, corners)
     _corner_ticks(g, corners, top=False)
-    laps_leg = th.legend(handles=g.get_lines()[:2 if cmp is not None else 1], loc="lower left",
-                         bbox_to_anchor=(0.0, 1.06), ncol=2)
-    if marks:
-        th.add_artist(laps_leg)
-        th.legend(handles=marks, loc="lower right", bbox_to_anchor=(1.0, 1.06), ncol=2, fontsize=8)
-    g.legend(handles=[h for h in g.get_lines() if h.get_label() in (T["peak_mark"], T["lean_mark"])],
-             loc="upper right", ncol=2, fontsize=8)
+    # throttle closed -> lateral G peak, written on the G graph for each corner
+    span = []
+    for r in rows:
+        if r.get("off_s") is not None and r["off_s"] >= 0 and r.get("peak_s") is not None and "throttle" in ref:
+            span.append((r["off_s"], r["peak_s"]))
+    if span:
+        tr = g.get_xaxis_transform()  # x = distance, y = fraction of the axes height
+        for a_, b_ in span:
+            g.annotate("", xy=(b_, 0.93), xytext=(a_, 0.93), xycoords=tr, textcoords=tr,
+                       arrowprops=dict(arrowstyle="<->", color=RED, lw=0.9, shrinkA=0, shrinkB=0))
+            g.text((a_ + b_) / 2, 0.955, f"{b_ - a_:.0f} m", transform=tr, ha="center", va="bottom", fontsize=7.5,
+                   color=RED, weight="bold")
+        g.plot([], [], color=RED, lw=0.9, marker=r"$\leftrightarrow$", ms=12, label=T["op_leg"])
+    # legends in the column to the right of the graphs
+    _side_legend(th, g.get_lines()[:2 if cmp is not None else 1] + marks)
+    _side_legend(g, [h for h in g.get_lines() if h.get_label() in (T["peak_mark"], T["lean_mark"], T["op_leg"])])
     th.tick_params(labelbottom=False)
     g.set_xlabel(T["dist"])
     th.set_xlim(0, ref["s"][-1])
@@ -737,13 +811,17 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         if r.get(key) is not None:
             handles.append(Line2D([0], [0], marker=mk, color="#555555", lw=0, ms=ms * 0.8))
             labels.append(T[tk])
-    fig.legend(handles, labels, loc="upper left", bbox_to_anchor=(0.03, 0.89), fontsize=7.5, ncol=1,
-               handlelength=1.6, labelspacing=0.55)
+    op = (r["peak_s"] - off) if has_th and off is not None and r.get("peak_s") is not None else None
+    if op is not None:
+        handles.append(Line2D([0], [0], color=RED, lw=0, marker=r"$\leftrightarrow$", ms=12))
+        labels.append(T["op_leg"])
+    _spaced(fig.legend(handles, [_wrap(t) for t in labels], loc="upper left", bbox_to_anchor=(0.03, 0.89),
+                       fontsize=7.5, ncol=1, handlelength=1.6, labelspacing=0.55))
 
     # ---- right: by distance from the slowest point
     # lateral G and throttle share one panel (G = left axis, throttle shaded = right axis), so it shows at a
     # glance whether the throttle opens while the lateral G is still up
-    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.59, right=0.925, top=0.87, bottom=0.11,
+    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.59, right=0.925, top=0.87, bottom=0.14,
                           hspace=0.12)
     axs = [fig.add_subplot(gs[0])]
     axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2)]
@@ -811,6 +889,15 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     elif off is not None and off - s0 < -back:
         th.text(0.01, 0.55, T["cd_off_far"].format(d=s0 - off), transform=th.transAxes, fontsize=8, color=RED,
                 va="center")
+    if op is not None:
+        # throttle closed -> lateral G peak, drawn on the G graph (from the left edge when the close is off the view)
+        tr = gg.get_xaxis_transform()
+        xa, xb = max(off - s0, -back), r["peak_s"] - s0
+        gg.annotate("", xy=(xb, 0.90), xytext=(xa, 0.90), xycoords=tr, textcoords=tr, zorder=7,
+                    arrowprops=dict(arrowstyle="<->" if xa > -back else "-|>", color=RED, lw=1.1, shrinkA=0, shrinkB=0))
+        gg.text((xa + xb) / 2, 0.93, T["op_arrow"].format(d=op), transform=tr, ha="center", va="bottom", fontsize=8,
+                color=RED, weight="bold", zorder=7,
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
 
     # ---- numbers under the map
     def diff(key_fn):
@@ -830,7 +917,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         items += [(T["cd_open_in"], get("open_in_m"), "{:+.0f}"), (T["cd_open_ratio"], get("open_ratio", 100.0), "{:.0f}"),
                   (T["cd_add_t"], get("add_t"), "{:.1f}")]
     x0, top = 0.045, 0.285
-    cols = [x0 + 0.20, x0 + 0.28, x0 + 0.37]
+    cols = [x0 + 0.25, x0 + 0.33, x0 + 0.42]  # room after the item names, even if drawn wider on a phone
     rh = min(0.026, 0.215 / (len(items) + 1))
     fig.text(x0, top, T["cd_item"], fontsize=8, color=MUTE, va="center")
     fig.text(cols[0], top, ref_label.split(" (")[0], fontsize=8, color=BEST_COLOR, weight="bold", ha="right", va="center")
