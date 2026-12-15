@@ -73,6 +73,7 @@ TEXT = {
         "meta": "{n}周を記録（有効 {v} 周）／位置・速度は GPS、G は GPS から計算した推定値",
         "veh": "／車種: {main}", "veh_t": "（教師: {t}）",
         "missing": "比較の {label} には {what} のデータが\nないので、その線・値は描いていません。",
+        "in_lap": "ベストラップ（周 {no}）",
         "m_thr": "アクセル開度", "m_latg": "横G（旋回半径も）", "m_sep": "・",
         "more": "ほか {n} 周は省略",
         "map": "走行ライン", "map_take": "最高速 {vmax:.0f} km/h ／ 最低速 {vmin:.0f} km/h",
@@ -132,6 +133,7 @@ TEXT = {
         "meta": "{n} laps recorded ({v} valid) / position and speed from GPS, G estimated from GPS",
         "veh": " / bike: {main}", "veh_t": " (teacher: {t})",
         "missing": "The compared lap {label} has no {what} data,\nso those lines and values are not drawn.",
+        "in_lap": "best lap (lap {no})",
         "m_thr": "throttle", "m_latg": "lateral G (nor path radius)", "m_sep": " or ",
         "more": "{n} more laps not shown",
         "map": "Riding line", "map_take": "Top {vmax:.0f} km/h / slowest {vmin:.0f} km/h",
@@ -347,13 +349,32 @@ def _corner_ticks(ax, corners, top=True):
                     color=INK, bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="#777777", lw=0.6))
 
 
-def _card(fig, x, y, w, h, name, value, color, sub=None):
+def _card(fig, x, y, w, h, name, value, color, sub=None, sub_color=RED):
     fig.add_artist(Rectangle((x, y), w, h, transform=fig.transFigure, fc=CARD_BG, ec="none"))
     fig.add_artist(Rectangle((x, y), 0.007, h, transform=fig.transFigure, fc=color, ec="none"))
     fig.text(x + 0.02, y + h * 0.70, name, fontsize=10, color=INK, va="center")
     fig.text(x + 0.02, y + h * 0.32, value, fontsize=20, weight="bold", color=INK, va="center")
     if sub:
-        fig.text(x + w - 0.015, y + h * 0.32, sub, fontsize=10, weight="bold", color=RED, va="center", ha="right")
+        fig.text(x + w - 0.015, y + h * 0.32, sub, fontsize=10, weight="bold", color=sub_color, va="center", ha="right")
+
+
+def lap_peaks(df, lap=None):
+    """(top speed km/h, max |lateral G|, max decel G) within `lap`'s rows, or over the whole log when lap is None.
+    G is worked out over the whole log and then cut, so a lap's ends are smoothed as in the rest of the report."""
+    ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
+    ax = long_g(df.speed.values, df.t.values)
+    sl = slice(lap["i0"], lap["i1"] + 1) if lap else slice(None)
+    return float(df.speed.values[sl].max()), float(np.abs(ay[sl]).max()), float(-ax[sl].min())
+
+
+def _lines(fig, x, y, text, fontsize=8, color=MUTE, step=1.75):
+    """Text of several lines, each drawn on its own at a set height (bottom line at `y`, figure fraction):
+    one multi-line text was spaced by the font's measured height, and on iPhone the two lines landed on
+    each other. `step` is the line pitch as a multiple of the font size."""
+    rows = text.split("\n")
+    dy = fontsize * step / (fig.get_figheight() * 72)
+    for k, row in enumerate(rows):
+        fig.text(x, y + (len(rows) - 1 - k) * dy, row, fontsize=fontsize, color=color, va="bottom")
 
 
 # ---------------------------------------------------------------- pages
@@ -372,24 +393,23 @@ def _page_summary(pdf, T, df, laps, best, title, vehicles=None, missing=None):
     fig.text(0.035, 0.885, meta, fontsize=9, color=MUTE, va="center")
     fig.add_artist(Line2D([0.035, 0.965], [0.86, 0.86], lw=1.0, color="#bbbbbb", transform=fig.transFigure))
 
-    ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
-    ax = long_g(df.speed.values, df.t.values)
+    top, latg, decel = lap_peaks(df, best)  # from the best lap (the whole log only when there is none)
+    in_lap = T["in_lap"].format(no=best["no"]) if best else None
     cards = [
-        (T["best"] + (f"　{T['lap']} {best['no']}" if best else ""), fmt_time(best["time"]) if best else "-", REF_DARK),
-        (T["top"], f"{df.speed.max():.1f} km/h", INK),
-        (T["latg"], f"{np.abs(ay).max():.2f} G", INK),
-        (T["decel"], f"{-ax.min():.2f} G", INK),
-        (T["laps"], f"{len(valid)} / {len(laps)}", INK),
+        (T["best"] + (f"　{T['lap']} {best['no']}" if best else ""), fmt_time(best["time"]) if best else "-", REF_DARK, None),
+        (T["top"], f"{top:.1f} km/h", INK, in_lap),
+        (T["latg"], f"{latg:.2f} G", INK, in_lap),
+        (T["decel"], f"{decel:.2f} G", INK, in_lap),
+        (T["laps"], f"{len(valid)} / {len(laps)}", INK, None),
     ]
     h, gap, y = 0.115, 0.025, 0.72
-    for name, value, color in cards:
-        _card(fig, 0.035, y, 0.36, h, name, value, color)
+    for name, value, color, sub in cards:
+        _card(fig, 0.035, y, 0.36, h, name, value, color, sub=sub, sub_color=MUTE)
         y -= h + gap
     _note(fig, T["g_note"], y=0.03)
     if missing:  # a compared lap that lacks some channels (made from an onboard video's engine sound)
         label, what = missing
-        fig.text(0.035, 0.075, T["missing"].format(label=label, what=what), fontsize=8, color=CMP_COLOR,
-                 linespacing=1.5, va="bottom")
+        _lines(fig, 0.035, 0.075, T["missing"].format(label=label, what=what), color=CMP_COLOR)
 
     if laps:
         x0, x1 = 0.44, 0.965
@@ -426,7 +446,7 @@ def _page_summary(pdf, T, df, laps, best, title, vehicles=None, missing=None):
             fig.add_artist(Line2D([x0, x1], [y - rh / 2] * 2, lw=0.6, color="#e2e2e2", transform=fig.transFigure))
         if len(laps) > max_rows:
             fig.text(x0, top - (len(shown) + 1) * rh, T["more"].format(n=len(laps) - max_rows), fontsize=8.5, color=MUTE)
-        fig.text(x0, 0.05, T["note_invalid"], fontsize=8, color=MUTE, linespacing=1.6, va="bottom")
+        _lines(fig, x0, 0.05, T["note_invalid"])
     pdf.savefig(fig)
     plt.close(fig)
 

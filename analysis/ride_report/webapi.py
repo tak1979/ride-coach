@@ -14,11 +14,11 @@ from matplotlib import font_manager
 
 from .fonts import find_japanese_font
 from .gearing import estimate_gear, resolve_kappa
-from .geo import lateral_g, long_g, to_xy
+from .geo import lateral_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate, reason_text
 from .loader import load_log
-from .report import (LEAN_G, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, pick_channels, render_pngs,
-                     sector_time_gaps, sector_top_speeds)
+from .report import (LEAN_G, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
+                     render_pngs, sector_time_gaps, sector_top_speeds)
 
 
 def setup_fonts(paths_json):
@@ -231,8 +231,8 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None, t
     teacher: dict(df=, vehicle=, rider=) when the comparison is a teacher log; its vehicle may differ from `vehicle`.
     """
     best = best_lap(laps)
-    ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
-    ax = long_g(df.speed.values, df.t.values)
+    top, latg, decel = lap_peaks(df, best)  # from the best lap, as on the summary page
+    where = f"（ベストラップ 周 {best['no']}）" if best else ""
     out = [f"# {REPORT_TITLE['ja']}：走行データ要約", ""]
     out.append(f"車種: {vehicle.get('name', '-')}")
     out.append(f"κ(バンク時の回転上昇係数): {_kappa_text(vehicle, rider)}")
@@ -254,9 +254,9 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None, t
     if main is not None:
         out.append(f"解析した周: 周 {main['no']} ({fmt_time(main['time'])})")
     out.append(f"比較先: {cmp_desc}")
-    out.append(f"最高速: {df.speed.max():.1f} km/h")
-    out.append(f"最大横G: {np.abs(ay).max():.2f} G (GPS推定、実際より小さめ)")
-    out.append(f"最大減速G: {-ax.min():.2f} G (GPS推定)")
+    out.append(f"最高速{where}: {top:.1f} km/h")
+    out.append(f"最大横G{where}: {latg:.2f} G (GPS推定、実際より小さめ)")
+    out.append(f"最大減速G{where}: {decel:.2f} G (GPS推定)")
     out += _rpm_lines(df, vehicle, rider)
     if teacher is not None:
         out += _rpm_lines(teacher["df"], teacher["vehicle"], teacher.get("rider"), "教師データの")

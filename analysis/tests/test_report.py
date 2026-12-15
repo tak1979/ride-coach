@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -362,3 +363,82 @@ def test_no_corners_no_callouts():
     ch = _lap([(0, 100), (1200, 100)])
     assert find_corners(ch) == []
     assert sector_top_speeds(ch, []) == []
+
+
+class _SummarySink:
+    """Only the summary page (1st): its texts, and pairs of small texts (notes) that touch when each is drawn
+    20 % taller (a phone's font may sit higher or lower in its line than the one the page was laid out with)."""
+
+    def __init__(self):
+        self.pages, self.texts, self.problems = 0, [], []
+
+    def savefig(self, fig):
+        from matplotlib.text import Text
+        from matplotlib.transforms import Bbox
+
+        self.pages += 1
+        if self.pages != 1:
+            return
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        found = [t for t in fig.findobj(Text) if t.get_visible() and t.get_text().strip()]
+        self.texts = [t.get_text() for t in found]
+        # baseline-to-baseline pitch (pt) of every pair of texts drawn one above the other at the same x
+        h = fig.get_figheight() * 72
+        self.pitch = {(u.get_text(), v.get_text()): abs(u.get_position()[1] - v.get_position()[1]) * h
+                      for u in found for v in found if u is not v and u.get_position()[0] == v.get_position()[0]}
+        boxes = []
+        for t in found:
+            if t.get_fontsize() > 8.5:
+                continue
+            bb = t.get_window_extent(r)
+            g = bb.height * 0.1
+            boxes.append((t.get_text(), Bbox([[bb.x0, bb.y0 - g], [bb.x1, bb.y1 + g]])))
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                if boxes[i][1].overlaps(boxes[j][1]):
+                    self.problems.append((boxes[i][0][:20], boxes[j][0][:20]))
+
+
+def test_summary_page_cards_come_from_the_best_lap_and_its_notes_stay_apart():
+    """Made-up log: a slower lap has a faster top speed and a harder stop than the best lap. The summary page's
+    top speed / lateral G / decel cards show the best lap's values (named as such), not the whole log's; the
+    note about a teacher without throttle and lateral G keeps its two lines apart."""
+    import matplotlib
+    import test_webapi as tw
+    from ride_report import webapi
+    from ride_report.fonts import find_japanese_font
+    from ride_report.laps import best_lap
+    from ride_report.report import TEXT, _build, lap_peaks
+
+    df, laps, origin = webapi._load(tw.drogger_csv())
+    best = best_lap(laps)
+    other = next(l for l in laps if l["valid"] and l["no"] != best["no"])
+    k = (other["i0"] + other["i1"]) // 2
+    df.loc[df.index[k], "speed"] = 150.0  # a spike in the other lap only
+    whole, in_best = lap_peaks(df), lap_peaks(df, best)
+    assert whole[0] == 150.0 and in_best[0] < 100 and whole[2] > in_best[2]
+    seg = df.iloc[best["i0"]:best["i1"] + 1]
+    assert in_best[0] == seg.speed.max()
+
+    tdf = df.drop(columns="throttle")
+    tdf.attrs["no_lat_g"] = True
+    teacher = {"df": tdf, "lap": best, "label": "SMR-tomin"}
+    font = find_japanese_font()
+    for lang in ["en"] + (["ja"] if font else []):
+        T = TEXT[lang]
+        with matplotlib.rc_context({"font.family": font} if lang == "ja" else {}):
+            sink = _SummarySink()
+            _build(sink, df, laps, "t", lang, None, origin, teacher=teacher)
+        assert f"{in_best[0]:.1f} km/h" in sink.texts and "150.0 km/h" not in sink.texts, lang
+        assert f"{in_best[1]:.2f} G" in sink.texts and f"{in_best[2]:.2f} G" in sink.texts, lang
+        assert sink.texts.count(T["in_lap"].format(no=best["no"])) == 3, lang
+        first, second = T["missing"].split("\n")
+        top_line = next(t for t in sink.texts if t.startswith(first.split("{")[0]))
+        assert second in sink.texts, lang  # each line a text of its own, placed at a set height
+        # a set pitch, not one measured from the font (the iPhone drew them on each other)
+        assert sink.pitch[(top_line, second)] >= 8 * 1.6, (lang, sink.pitch[(top_line, second)])
+        assert sink.problems == [], (lang, sink.problems)
+
+    text = json.loads(webapi.analyze(tw.drogger_csv(), json.dumps({"lang": "ja", "vehicle": tw.VEHICLE})))["text"]
+    assert f"最高速（ベストラップ 周 {best['no']}）:" in text
