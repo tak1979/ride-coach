@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
+from matplotlib.legend_handler import HandlerTuple  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
@@ -21,8 +22,17 @@ from .geo import lateral_g, long_g, samples_for, smooth, to_xy  # noqa: E402
 from .laps import REASONS, best_lap, compare_lap, fmt_time, reason_text  # noqa: E402
 
 A4_LANDSCAPE = (11.69, 8.27)
-BEST_COLOR = "#3AB4E6"   # main lap (light blue)
-CMP_COLOR = "#1F3A93"    # compared lap / teacher (navy)
+# the analysed lap is warm (orange), the compared lap (teacher or another lap of the same run) cool (blue).
+# Throttle is the same colour family in a lighter shade and dashed, so it stays apart from the lateral-G /
+# speed line also for colour-blind readers (orange vs blue, and a clear lightness step inside each pair).
+REF_COLOR = "#E8590C"    # analysed lap: speed, lateral G, radius, riding line
+REF_DARK = "#A8380A"     # analysed lap: text, landmarks on the whole-lap graphs
+REF_THR = "#F39C4A"      # analysed lap: throttle (dashed)
+REF_TINT = "#FBE3D2"     # analysed lap: best-lap row
+REF_BAR = "#F5B78A"      # analysed lap: the other valid laps' bars
+CMP_COLOR = "#1F4E9E"    # compared lap / teacher
+CMP_THR = "#5B9BD5"      # compared lap: throttle (dashed)
+THR_LS = (0, (4, 1.6))   # throttle dash
 RED = "#b30000"          # takeaways and gaps
 INK = "#1d1d1f"
 MUTE = "#666666"
@@ -95,12 +105,13 @@ TEXT = {
         "cd_vmin": "最低速 [km/h]", "cd_off_lean": "閉じる→寝かし始め [m]", "cd_lean_in": "寝かし始め→インの点 [m]",
         "cd_peak": "横Gピーク [G]", "cd_inr": "インの点の旋回半径 [m]", "cd_open_in": "開け始め−インの点 [m]（−＝手前）",
         "cd_open_ratio": "開け始めの横G（ピーク比）[%]", "cd_add_t": "開け始め→開け足し [秒]",
-        "cd_note": "記号の塗り＝{ref}、白抜き＝比較。灰色の細線＝ほかの有効な周の走行ライン（コース幅の使い方の目安。縁石・路面の端はデータにない）。"
+        "cd_note": "オレンジ系・記号の塗り＝{ref}、青系・白抜き＝比較。灰色の細線＝ほかの有効な周の走行ライン（コース幅の使い方の目安。縁石・路面の端はデータにない）。"
                    "寝かし始め＝横Gのピークから手前へ戻って 0.3 G に達した点、インの点＝旋回半径（速度²÷横G）が最小の点、開け足し＝開度20%以上が8m続く最初の点。"
                    "位置は GPS（約1 m の誤差）、横G・半径は推定値。ブレーキ操作はデータにない{lead}",
         "cd_off_far": "◀ 閉じた位置はこの図より手前\n（最低速の点の {d:.0f} m 手前）",
         "cd_lead": "。Drogger のログは開度を 0.3 秒あとの GPS 位置に合わせて描いている（GPS の遅れ）",
-        "cz_x": "最低速の点からの距離 [m]", "cz_fill": "塗り・細線＝アクセル開度（右の軸）",
+        "cz_x": "最低速の点からの距離 [m]", "cz_fill": "淡い色の破線＝\nアクセル開度（右の軸）",
+        "thr_leg": "破線＝アクセル開度",
         "cd_off_peak": "閉じる→横Gピーク [m]",
         "op_leg": "閉じる→横Gピーク\nの距離 [m]", "op_arrow": "閉じる→ピーク {d:.0f} m",
         "whole": "ログ全体", "teacher": "教師",
@@ -149,13 +160,14 @@ TEXT = {
         "cd_vmin": "Slowest [km/h]", "cd_off_lean": "Close -> lean-in [m]", "cd_lean_in": "Lean-in -> in-point [m]",
         "cd_peak": "Lateral G peak [G]", "cd_inr": "Radius at in-point [m]", "cd_open_in": "Open - in-point [m] (- = before)",
         "cd_open_ratio": "Lat. G at open / peak [%]", "cd_add_t": "Open -> open further [s]",
-        "cd_note": "Filled marks = {ref}, hollow = compared. Thin grey = the other valid laps (how much of the track width is used; kerbs and "
+        "cd_note": "Orange / filled marks = {ref}, blue / hollow = compared. Thin grey = the other valid laps (how much of the track width is used; kerbs and "
                    "track edges are not in the data). Lean-in = walking back from the lateral-G peak, where it reaches 0.3 G; in-point = smallest "
                    "path radius (speed^2 / lateral G); opens further = first point with throttle >= 20% for 8 m. Positions from GPS (about 1 m "
                    "error), lateral G and radius estimated. Brake input is not logged{lead}",
         "cd_off_far": "< throttle closed before this view\n({d:.0f} m before the slowest point)",
         "cd_lead": ". Drogger logs: throttle drawn at the GPS position 0.3 s later (GPS lag)",
-        "cz_x": "Distance from the slowest point [m]", "cz_fill": "Shaded / thin line = throttle (right axis)",
+        "cz_x": "Distance from the slowest point [m]", "cz_fill": "Lighter dashed =\nthrottle (right axis)",
+        "thr_leg": "Dashed = throttle",
         "cd_off_peak": "Close -> lateral G peak [m]",
         "op_leg": "Close -> lateral G\npeak distance [m]", "op_arrow": "Close -> peak {d:.0f} m",
         "whole": "Whole log", "teacher": "Teacher",
@@ -321,7 +333,7 @@ def _page_summary(pdf, T, df, laps, best, title):
     ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
     ax = long_g(df.speed.values, df.t.values)
     cards = [
-        (T["best"] + (f"　{T['lap']} {best['no']}" if best else ""), fmt_time(best["time"]) if best else "-", BEST_COLOR),
+        (T["best"] + (f"　{T['lap']} {best['no']}" if best else ""), fmt_time(best["time"]) if best else "-", REF_DARK),
         (T["top"], f"{df.speed.max():.1f} km/h", INK),
         (T["latg"], f"{np.abs(ay).max():.2f} G", INK),
         (T["decel"], f"{-ax.min():.2f} G", INK),
@@ -355,7 +367,7 @@ def _page_summary(pdf, T, df, laps, best, title):
             color = INK if l["valid"] else "#a0a0a0"
             if is_best:
                 fig.add_artist(Rectangle((x0, y - rh / 2), x1 - x0, rh, transform=fig.transFigure,
-                                         fc="#e8f6fc", ec="none"))
+                                         fc=REF_TINT, ec="none"))
             gap_s = (f"+{l['time'] - best['time']:.3f}" if best and l["valid"] and not is_best
                      else "—" if is_best else (reason_text(l, T["lang"]) or "-"))
             vals = [f"{l['no']}" + ("" if l["valid"] else " *"), fmt_time(l["time"]), gap_s,
@@ -364,7 +376,7 @@ def _page_summary(pdf, T, df, laps, best, title):
                 bold = is_best and f in (0.16,)
                 fig.text(cx(f), y, val, fontsize=9.5, color=color, ha=ha, va="center", weight="bold" if bold else "normal")
             if is_best:
-                fig.text(cx(0.055), y, "●", fontsize=8, color=BEST_COLOR, ha="left", va="center")
+                fig.text(cx(0.055), y, "●", fontsize=8, color=REF_COLOR, ha="left", va="center")
             fig.add_artist(Line2D([x0, x1], [y - rh / 2] * 2, lw=0.6, color="#e2e2e2", transform=fig.transFigure))
         if len(laps) > max_rows:
             fig.text(x0, top - (len(shown) + 1) * rh, T["more"].format(n=len(laps) - max_rows), fontsize=8.5, color=MUTE)
@@ -440,11 +452,19 @@ def _wrap(label, width=20):
     return "\n".join(lines)
 
 
+def _thr_handle(with_cmp):
+    """Legend key for the throttle: the dashed lines (analysed lap, and the compared lap beside it)."""
+    ref = Line2D([0], [0], color=REF_THR, lw=1.6, ls=THR_LS)
+    return (ref, Line2D([0], [0], color=CMP_THR, lw=1.3, ls=THR_LS)) if with_cmp else ref
+
+
 def _side_legend(ax, handles, labels=None, y=1.0, **kw):
     """One-column legend to the right of the axes (outside the plotting area)."""
     labels = [h.get_label() for h in handles] if labels is None else labels
+    pair = any(isinstance(h, tuple) for h in handles)
     o = dict(loc="upper left", bbox_to_anchor=(1.012, y), ncol=1, fontsize=8, borderaxespad=0.0,
-             handlelength=1.6, labelspacing=0.7, frameon=False)
+             handlelength=2.4 if pair else 1.6, labelspacing=0.7, frameon=False,
+             handler_map={tuple: HandlerTuple(ndivide=None, pad=0.25)})
     o.update(kw)
     leg = ax.legend(handles, [_wrap(t) for t in labels], **o)
     _spaced(leg)
@@ -512,8 +532,8 @@ def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
             heads.append((T["cmp_short"], tx0 + 0.22, "right"))
         rh = min(0.034, 0.70 / (len(corners) + 1))
         y = top - 0.05
-        for h, x, ha in heads:
-            fig.text(x, y, h, fontsize=8.5, color=MUTE, ha=ha, va="center")
+        for (h, x, ha), col in zip(heads, (MUTE, REF_DARK, CMP_COLOR)):
+            fig.text(x, y, h, fontsize=8.5, color=col, ha=ha, va="center", weight="normal" if col == MUTE else "bold")
         fig.add_artist(Line2D([tx0, tx1], [y - rh / 2] * 2, lw=0.8, color="#dddddd", transform=fig.transFigure))
         for n, (_, _, v) in enumerate(corners, start=1):
             y -= rh
@@ -551,11 +571,11 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
     off = throttle_off_points(ref)
 
     a = axes[0]
-    a.plot(ref["s"], ref["speed"], color=BEST_COLOR, lw=1.8, label=ref_label)
+    a.plot(ref["s"], ref["speed"], color=REF_COLOR, lw=1.8, label=ref_label)
     if cmp is not None:
         a.plot(cmp["s"] * scale, cmp["speed"], color=CMP_COLOR, lw=1.4, label=cmp_label)
     for k, (i, s, v) in enumerate(corners, start=1):
-        a.text(min(s, ref["s"][-1] * 0.985), v - 4, f"{v:.0f}", ha="center", va="top", fontsize=7.5, color=BEST_COLOR, weight="bold")
+        a.text(min(s, ref["s"][-1] * 0.985), v - 4, f"{v:.0f}", ha="center", va="top", fontsize=7.5, color=REF_DARK, weight="bold")
     a.set_ylabel(T["speed_kmh"])
     lo = min(np.nanmin(ref["speed"]), np.nanmin(cmp["speed"]) if cmp is not None else np.inf)
     a.set_ylim(lo - 12, a.get_ylim()[1])
@@ -564,7 +584,7 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
     k = 1
     if cmp is not None:
         s, dt = time_delta(ref, cmp)
-        h = axes[k].plot(s, dt, color=CMP_COLOR, lw=1.4)[0]
+        h = axes[k].plot(s, dt, color=REF_COLOR, lw=1.4)[0]
         axes[k].fill_between(s, 0, dt, where=dt > 0, color=RED, alpha=0.10, lw=0)
         axes[k].axhline(0, color="#888888", lw=0.8)
         axes[k].set_ylabel(T["delta"], fontsize=9)
@@ -575,16 +595,20 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
         k += 1
     if has_thr:
         t = axes[k]
-        t.plot(ref["s"], ref["throttle"], color=BEST_COLOR, lw=1.4, label=ref_label)
+        t.plot(ref["s"], ref["throttle"], color=REF_THR, lw=1.5, ls=THR_LS, label=ref_label)
         if cmp is not None and "throttle" in cmp:
-            t.plot(cmp["s"] * scale, cmp["throttle"], color=CMP_COLOR, lw=1.1, label=cmp_label)
+            t.plot(cmp["s"] * scale, cmp["throttle"], color=CMP_THR, lw=1.2, ls=THR_LS, label=cmp_label)
         if len(off):
-            t.plot(ref["s"][off], np.full(len(off), 103), "v", color=RED, ms=6, clip_on=False,
+            t.plot(ref["s"][off], np.full(len(off), 103), "v", color=REF_DARK, ms=6, clip_on=False,
                    label=T["off"].format(lvl=OFF_LEVEL))
         t.set_ylabel(T["throttle"], fontsize=9)
         t.set_ylim(-5, 108)
-        if len(off):  # colours are in the top legend; here only the marker
-            _side_legend(t, t.get_lines()[-1:])
+        # lap colours are in the top legend; here the dashed throttle lines and the marker
+        hs, ls = [_thr_handle(cmp is not None and "throttle" in cmp)], [T["thr_leg"]]
+        if len(off):
+            hs.append(t.get_lines()[-1])
+            ls.append(T["off"].format(lvl=OFF_LEVEL))
+        _side_legend(t, hs, ls)
         _corner_ticks(t, corners, top=False)
     for x in axes[:-1]:
         x.tick_params(labelbottom=False)
@@ -627,7 +651,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         best = best_lap(laps)
         times = [l["time"] for l in shown]
         x = range(len(shown))
-        colors = [CMP_COLOR if l["no"] == best["no"] else BEST_COLOR for l in shown]
+        colors = [REF_COLOR if l["no"] == best["no"] else REF_BAR for l in shown]
         b.bar(x, times, color=colors, width=0.7)
         b.set_xticks(list(x))
         b.set_xticklabels([l["no"] for l in shown], fontsize=8)
@@ -642,7 +666,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         for k, l in enumerate(shown):
             if l["no"] == best["no"]:
                 txt = f"{T['best_mark']} {fmt_time(l['time'])}" if side else f"{T['best_mark']}\n{fmt_time(l['time'])}"
-                b.text(k, l["time"] + pad, txt, ha="center", va="bottom", fontsize=8 if side else 8.5, color=RED,
+                b.text(k, l["time"] + pad, txt, ha="center", va="bottom", fontsize=8 if side else 8.5, color=REF_DARK,
                        weight="bold", rotation=90 if side else 0)
             elif len(shown) <= 30:
                 b.text(k, l["time"] + pad, T["gap_lbl"].format(d=l["time"] - best["time"]), ha="center",
@@ -650,7 +674,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         b.set_xlabel(T["lap"])
         b.set_ylabel(T["sec"], labelpad=14)  # lap-time ticks (e.g. 36.25) are the widest numbers in the report
         b.set_title(T["laptimes"], loc="left", weight="bold")
-        _spaced(b.legend(handles=[Rectangle((0, 0), 1, 1, color=CMP_COLOR), Rectangle((0, 0), 1, 1, color=BEST_COLOR)],
+        _spaced(b.legend(handles=[Rectangle((0, 0), 1, 1, color=REF_COLOR), Rectangle((0, 0), 1, 1, color=REF_BAR)],
                  labels=[T["best_mark"], T["valid_gap"]], loc="upper left", bbox_to_anchor=(1.02, 1.0), ncol=1,
                  fontsize=8, borderaxespad=0.0, labelspacing=0.9, frameon=False))
         b.grid(False, axis="x")
@@ -669,8 +693,6 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     plt.close(fig)
 
 
-OPEN_COLOR = "#2E8B57"   # throttle opens again
-LEAN_COLOR = "#7A4FA0"   # lean-in start (estimate)
 
 
 def _abs_g(ch):
@@ -688,27 +710,27 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
     g = fig.add_subplot(gs[1], sharex=th)
     scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
     if "throttle" in ref:
-        th.plot(ref["s"], ref["throttle"], color=BEST_COLOR, lw=1.5, label=ref_label)
+        th.plot(ref["s"], ref["throttle"], color=REF_THR, lw=1.6, ls=THR_LS, label=ref_label)
         if cmp is not None and "throttle" in cmp:
-            th.plot(cmp["s"] * scale, cmp["throttle"], color=CMP_COLOR, lw=1.1, label=cmp_label)
-    g.plot(ref["s"], _abs_g(ref), color=BEST_COLOR, lw=1.5, label=ref_label)
+            th.plot(cmp["s"] * scale, cmp["throttle"], color=CMP_THR, lw=1.3, ls=THR_LS, label=cmp_label)
+    g.plot(ref["s"], _abs_g(ref), color=REF_COLOR, lw=1.5, label=ref_label)
     if cmp is not None:
         g.plot(cmp["s"] * scale, _abs_g(cmp), color=CMP_COLOR, lw=1.1, label=cmp_label)
     marks = []
     off = [r["off_s"] for r in rows if r.get("off_s") is not None and r["off_s"] >= 0]
     on = [r["on_s"] for r in rows if r.get("on_s") is not None]
     if off and "throttle" in ref:
-        marks.append(th.plot(off, np.full(len(off), 104), "v", color=RED, ms=6, clip_on=False,
+        marks.append(th.plot(off, np.full(len(off), 104), "v", color=REF_DARK, ms=6, clip_on=False,
                              label=T["off"].format(lvl=OFF_LEVEL))[0])
     if on and "throttle" in ref:
-        marks.append(th.plot(on, np.interp(on, ref["s"], ref["throttle"]), "D", color=OPEN_COLOR, ms=5,
+        marks.append(th.plot(on, np.interp(on, ref["s"], ref["throttle"]), "D", mfc="white", mec=REF_DARK, mew=1.4, ms=5, lw=0,
                              label=T["on_mark"])[0])
     pk = [(r["peak_s"], r["peak_g"]) for r in rows if "peak_s" in r]
     if pk:
-        g.plot(*zip(*pk), "o", color=RED, ms=5, zorder=5, label=T["peak_mark"])
+        g.plot(*zip(*pk), "o", color=REF_DARK, ms=5, zorder=5, label=T["peak_mark"])
     ln = [r["lean_s"] for r in rows if "lean_s" in r]
     if ln:
-        g.plot(ln, np.interp(ln, ref["s"], _abs_g(ref)), "|", color=LEAN_COLOR, ms=14, mew=2, zorder=5,
+        g.plot(ln, np.interp(ln, ref["s"], _abs_g(ref)), "|", color=REF_DARK, ms=14, mew=2, zorder=5,
                label=T["lean_mark"])
     th.set_ylabel(T["throttle"], fontsize=9)
     th.set_ylim(-5, 108)
@@ -730,7 +752,12 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
                    color=RED, weight="bold")
         g.plot([], [], color=RED, lw=0.9, marker=r"$\leftrightarrow$", ms=12, label=T["op_leg"])
     # legends in the column to the right of the graphs
-    _side_legend(th, g.get_lines()[:2 if cmp is not None else 1] + marks)
+    laps_h = g.get_lines()[:2 if cmp is not None else 1]
+    if "throttle" in ref:
+        _side_legend(th, laps_h + [_thr_handle(cmp is not None and "throttle" in cmp)] + marks,
+                     [h.get_label() for h in laps_h] + [T["thr_leg"]] + [h.get_label() for h in marks])
+    else:
+        _side_legend(th, laps_h)
     _side_legend(g, [h for h in g.get_lines() if h.get_label() in (T["peak_mark"], T["lean_mark"], T["op_leg"])])
     th.tick_params(labelbottom=False)
     g.set_xlabel(T["dist"])
@@ -784,11 +811,11 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         m = win(os_)
         ax.plot(o["x"][m], o["y"][m], color="#bdbdbd", lw=0.7, zorder=1)
     m = win(ref["s"])
-    ax.plot(ref["x"][m], ref["y"][m], color=BEST_COLOR, lw=2.8, zorder=3, solid_capstyle="round")
+    ax.plot(ref["x"][m], ref["y"][m], color=REF_COLOR, lw=2.8, zorder=3, solid_capstyle="round")
     if cmp is not None:
         mc = win(cs)
         ax.plot(cmp["x"][mc], cmp["y"][mc], color=CMP_COLOR, lw=1.8, zorder=3)
-    sets = [(ref, ref["s"], r, "", BEST_COLOR, True)]
+    sets = [(ref, ref["s"], r, "", REF_COLOR, True)]
     if cmp is not None:
         sets.append((cmp, cs, r, "cmp_", CMP_COLOR, False))
     for ch, s, row, pre, col, filled in sets:
@@ -803,7 +830,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     i0 = int(np.flatnonzero(m)[0])
     i1 = min(i0 + 6, len(ref["x"]) - 1)
     ax.annotate("", xy=(ref["x"][i1], ref["y"][i1]), xytext=(ref["x"][i0], ref["y"][i0]),
-                arrowprops=dict(arrowstyle="-|>", color=BEST_COLOR, lw=1.5, mutation_scale=14), zorder=4)
+                arrowprops=dict(arrowstyle="-|>", color=REF_COLOR, lw=1.5, mutation_scale=14), zorder=4)
     ax.set_aspect("equal")
     ax.autoscale()
     ax.margins(0.08)
@@ -813,7 +840,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     ax.plot([sx, sx + 20], [sy, sy], color=INK, lw=2)
     ax.text(sx + 10, sy + (yl[1] - yl[0]) * 0.012, "20 m", ha="center", va="bottom", fontsize=8, color=INK, zorder=8,
             bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
-    handles = [Line2D([0], [0], color=BEST_COLOR, lw=2.6)]
+    handles = [Line2D([0], [0], color=REF_COLOR, lw=2.6)]
     labels = [ref_label]
     if cmp is not None:
         handles.append(Line2D([0], [0], color=CMP_COLOR, lw=1.8))
@@ -822,7 +849,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         handles.append(Line2D([0], [0], color="#bdbdbd", lw=0.9))
         labels.append(T["others"])
     if has_th:
-        handles.append(Rectangle((0, 0), 1, 1, color=BEST_COLOR, alpha=0.25))
+        handles.append(_thr_handle(cmp is not None and "throttle" in cmp))
         labels.append(T["cz_fill"])
     for key, mk, ms, tk in MARKS:
         if r.get(key) is not None:
@@ -832,11 +859,11 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     if op is not None:
         handles.append(Line2D([0], [0], color=RED, lw=0, marker=r"$\leftrightarrow$", ms=12))
         labels.append(T["op_leg"])
-    _spaced(fig.legend(handles, [_wrap(t, 22) for t in labels], loc="upper left", bbox_to_anchor=(0.385, 0.885),
-                       fontsize=7.5, ncol=1, handlelength=1.6, labelspacing=0.5, borderaxespad=0.0, frameon=False))
+    _spaced(fig.legend(handles, [_wrap(t, 20) for t in labels], loc="upper left", bbox_to_anchor=(0.385, 0.885),
+                       fontsize=7.5, ncol=1, handlelength=2.4, handler_map={tuple: HandlerTuple(ndivide=None, pad=0.25)}, labelspacing=0.5, borderaxespad=0.0, frameon=False))
 
     # ---- right: by distance from the slowest point
-    # lateral G and throttle share one panel (G = left axis, throttle shaded = right axis), so it shows at a
+    # lateral G and throttle share one panel (G = solid, left axis; throttle = lighter dashed, right axis), so it shows at a
     # glance whether the throttle opens while the lateral G is still up
     gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.60, right=0.925, top=0.87, bottom=0.14,
                           hspace=0.12)
@@ -844,20 +871,18 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2)]
     sp, gg, rr = axs
     th = gg.twinx()
-    lines = [(ref, ref["s"], BEST_COLOR, 1.6, "", True)]
+    lines = [(ref, ref["s"], REF_COLOR, REF_THR, 1.6, "", True)]
     if cmp is not None:
-        lines.append((cmp, cs, CMP_COLOR, 1.1, "cmp_", False))
+        lines.append((cmp, cs, CMP_COLOR, CMP_THR, 1.2, "cmp_", False))
     rmax = 40.0
-    for ch, s, col, lw, pre, filled in lines:
+    for ch, s, col, tcol, lw, pre, filled in lines:
         x = s - s0
         mm = (x >= -back) & (x <= ahead)
         rad = _turn_radius(ch)
         sp.plot(x[mm], ch["speed"][mm], color=col, lw=lw)
         gg.plot(x[mm], _abs_g(ch)[mm], color=col, lw=lw, zorder=3)
         if "throttle" in ch:
-            if filled:
-                th.fill_between(x[mm], 0, ch["throttle"][mm], color=col, alpha=0.13, lw=0)
-            th.plot(x[mm], ch["throttle"][mm], color=col, lw=0.8, alpha=0.75)
+            th.plot(x[mm], ch["throttle"][mm], color=tcol, lw=lw, ls=THR_LS)
         rr.plot(x[mm], rad[mm], color=col, lw=lw)
         if r.get(pre + "in_r") is not None:
             rmax = max(rmax, min(200.0, 4 * r[pre + "in_r"]))
@@ -889,7 +914,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     sp.set_ylabel(T["speed_kmh"], fontsize=8.5)
     gg.set_ylabel(T["lat_short"], fontsize=8.5)
     gg.set_ylim(0, max(0.6, float(_abs_g(ref)[win(ref["s"])].max()) * 1.15))
-    gg.set_zorder(th.get_zorder() + 1)   # G line and its marks above the throttle shading
+    gg.set_zorder(th.get_zorder() + 1)   # G line and its marks above the throttle lines
     gg.patch.set_visible(False)
     th.set_ylabel(T["throttle"], fontsize=8.5)
     th.set_ylim(0, 108)
@@ -937,7 +962,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     cols = [x0 + 0.25, x0 + 0.33, x0 + 0.42]  # room after the item names, even if drawn wider on a phone
     rh = min(0.026, 0.215 / (len(items) + 1))
     fig.text(x0, top, T["cd_item"], fontsize=8, color=MUTE, va="center")
-    fig.text(cols[0], top, ref_label.split(" (")[0], fontsize=8, color=BEST_COLOR, weight="bold", ha="right", va="center")
+    fig.text(cols[0], top, ref_label.split(" (")[0], fontsize=8, color=REF_DARK, weight="bold", ha="right", va="center")
     if cmp is not None:
         fig.text(cols[1], top, T["cmp_short"], fontsize=8, color=CMP_COLOR, weight="bold", ha="right", va="center")
         fig.text(cols[2], top, T["cd_diff"], fontsize=8, color=MUTE, ha="right", va="center")
