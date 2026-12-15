@@ -63,3 +63,5 @@ def test_no_compare_field_and_built_in_teachers_in_the_list():
     assert 'li.className = "builtin"' in js and "for (const b of S.teachers)" in js
     # no sample on the page (the made-up log stays in analysis/sample/ for the tests and the CLI)
     assert "sampleBtn" not in html and "sampleBtn" not in js and "sample/" not in js
+    # no lap picker: the analysed lap is always the run's best lap
+    assert "mainSel" not in html and "mainSel" not in js and "main_no: null" in js

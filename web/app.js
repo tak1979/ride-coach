@@ -223,11 +223,13 @@ async function selectRun(id) {
     $("runMsg").textContent = "周を調べています…";
     await tick();
     try { S.info = py("webapi.inspect", run.csv); } catch (e) { $("runMsg").textContent = "このCSVを読めませんでした: " + e.message; $("runBtn").disabled = true; return; }
-    $("runMsg").textContent = `${S.info.rows} 点 / ${S.info.laps.length} 周${S.info.has_rpm ? " / 回転数あり" : ""}`;
+    // the analysed lap is always the run's best lap (no lap picker)
+    const best = S.info.laps.find((l) => l.no === S.info.best_no);
+    $("runMsg").textContent = `${S.info.rows} 点 / ${S.info.laps.length} 周${S.info.has_rpm ? " / 回転数あり" : ""}`
+      + (best ? ` / ベストラップ 周 ${best.no}（${best.text}）を解析します` : " / 有効な周が見つかりません");
   } else {
     $("runMsg").textContent = "解析エンジンの準備が終わるまでお待ちください…";
   }
-  renderLapOptions();
   renderCompareNote();
   renderTeacherVehicle();
   $("runBtn").disabled = !S.ready || !S.info;
@@ -263,22 +265,11 @@ function fillSelect(sel, items, value) {
   }
   if ([...sel.options].some((o) => o.value === String(value) && !o.disabled)) sel.value = String(value);
 }
-// a lap that is not a full, normal lap (distance off the median, or far too slow) cannot be picked
-function lapItem(value, label, l) {
-  return l.valid ? [value, label] : [value, `${label}（除外：${l.reason_text || "遅い周"}）`, true];
-}
 async function renderRiders(value) {
   const veh = $("vehicleSel").value;
   const items = [["", "設定なし（車種の初期値を使う）"]];
   for (const r of S.riders) if (!r.vehicle || r.vehicle === veh) items.push([r.id, r.name]);
   fillSelect($("riderSel"), items, value);
-}
-function renderLapOptions() {
-  const run = cur();
-  const laps = S.info ? S.info.laps : [];
-  const items = [["", `ファステスト${S.info && S.info.best_no != null ? `（周 ${S.info.best_no}）` : ""}`]];
-  for (const l of laps) items.push(lapItem(String(l.no), `周 ${l.no}　${l.text}`, l));
-  fillSelect($("mainSel"), items, run.settings.mainNo ?? "");
 }
 // what the analysed run is compared with: the ticked teacher's best lap (an uploaded run other than the one
 // analysed, or a built-in teacher), else the same run's second fastest lap
@@ -359,7 +350,6 @@ async function saveSettings() {
   run.settings = {
     vehicle: $("vehicleSel").value,
     rider: $("riderSel").value,
-    mainNo: $("mainSel").value === "" ? null : Number($("mainSel").value),
   };
   await putRun(run);
   renderTeacherVehicle();
@@ -377,7 +367,7 @@ async function runAnalysis(withPdf) {
   await saveSettings();
   const st = run.settings;
   const c = compareTarget();
-  const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: st.mainNo, compare: { kind: c.kind === "auto" ? "auto" : "teacher" }, pdf: !!withPdf, image_format: "svg" };
+  const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: null, compare: { kind: c.kind === "auto" ? "auto" : "teacher" }, pdf: !!withPdf, image_format: "svg" };
   if (c.kind === "teacher") {
     const t = c.t;
     const tv = t.settings.vehicle || st.vehicle;
@@ -513,7 +503,7 @@ async function boot() {
   await persistStatus();
   $("fileInput").onchange = async (e) => { await handleFiles([...e.target.files]); e.target.value = ""; };
   $("vehicleSel").onchange = async () => { await renderRiders(""); await saveSettings(); };
-  for (const id of ["riderSel", "mainSel"]) $(id).onchange = saveSettings;
+  $("riderSel").onchange = saveSettings;
   $("teacherVehicleSel").onchange = async () => { await saveTeacherVehicle(); await updateTeacherKappaNote(); await touch(); await backupStatus(); };
   $("runBtn").onclick = () => runAnalysis(false);
   $("pdfBtn").onclick = () => runAnalysis(true);
