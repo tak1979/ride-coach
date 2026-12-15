@@ -152,7 +152,7 @@ class _OverlapSink:
     font than the one the page was laid out with, and the labels must still clear them."""
 
     def __init__(self, grow=0.4):
-        self.grow, self.pages, self.problems, self.callouts = grow, 0, [], []
+        self.grow, self.pages, self.problems, self.callouts, self.ops = grow, 0, [], [], []
 
     def savefig(self, fig):
         from matplotlib.transforms import Bbox
@@ -187,11 +187,12 @@ class _OverlapSink:
         self._callouts_clear(fig, r)
 
     def _callouts_clear(self, fig, r):
-        """The lateral-G peak callouts sit off the curves (G and throttle) of their panel."""
+        """The lateral-G peak callouts and the close -> peak distances sit off the curves (G and throttle)."""
         from matplotlib.text import Text
 
-        found = [t for t in fig.findobj(Text) if t.get_gid() == "peak_callout"]
-        self.callouts.append(len(found))
+        found = [t for t in fig.findobj(Text) if t.get_gid() in ("peak_callout", "op_arrow")]
+        self.callouts.append(sum(t.get_gid() == "peak_callout" for t in found))
+        self.ops.append(sum(t.get_gid() == "op_arrow" for t in found))
         for t in found:
             bb = t.get_bbox_patch().get_window_extent(r)
             for ax in fig.axes:
@@ -269,6 +270,7 @@ def test_axis_labels_clear_the_tick_numbers():
         assert sink.pages == 9
         assert sink.problems == [], (lang, sink.problems)
         assert sink.callouts[5:] == [2, 2, 2, 2]  # each corner page: the lap and the compared lap
+        assert sink.ops[5:] == [2, 2, 2, 2]
     # a long teacher name in the legends beside the graphs
     from ride_report.laps import best_lap
     t = {"df": df, "lap": best_lap(laps), "label": "長い名前のライダー2026-11-01_5_dlogLap"}

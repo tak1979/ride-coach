@@ -114,6 +114,8 @@ TEXT = {
         "thr_leg": "破線＝アクセル開度",
         "cd_off_peak": "閉じる→横Gピーク [m]",
         "op_leg": "閉じる→横Gピーク\nの距離 [m]", "op_arrow": "閉じる→ピーク {d:.0f} m",
+        "op_arrow_cmp": "比較: 閉じる→ピーク {d:.0f} m",
+        "cd_off_far_cmp": "◀ 比較も図より手前で閉じた\n（最低速の点の {d:.0f} m 手前）",
         "whole": "ログ全体", "teacher": "教師",
         "g_note": "G は GPS の位置と速度から計算した推定値です（約 0.5 秒の平滑化のため、実際より小さめに出ます）",
     },
@@ -170,6 +172,8 @@ TEXT = {
         "thr_leg": "Dashed = throttle",
         "cd_off_peak": "Close -> lateral G peak [m]",
         "op_leg": "Close -> lateral G\npeak distance [m]", "op_arrow": "Close -> peak {d:.0f} m",
+        "op_arrow_cmp": "Compared: close -> peak {d:.0f} m",
+        "cd_off_far_cmp": "< compared lap closed before too\n({d:.0f} m before the slowest point)",
         "whole": "Whole log", "teacher": "Teacher",
         "g_note": "G values are estimated from GPS position and speed (about 0.5 s smoothing, so they read low)",
     },
@@ -747,10 +751,10 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
         tr = g.get_xaxis_transform()  # x = distance, y = fraction of the axes height
         for a_, b_ in span:
             g.annotate("", xy=(b_, 0.93), xytext=(a_, 0.93), xycoords=tr, textcoords=tr,
-                       arrowprops=dict(arrowstyle="<->", color=RED, lw=0.9, shrinkA=0, shrinkB=0))
+                       arrowprops=dict(arrowstyle="<->", color=REF_DARK, lw=0.9, shrinkA=0, shrinkB=0))
             g.text((a_ + b_) / 2, 0.955, f"{b_ - a_:.0f} m", transform=tr, ha="center", va="bottom", fontsize=7.5,
-                   color=RED, weight="bold")
-        g.plot([], [], color=RED, lw=0.9, marker=r"$\leftrightarrow$", ms=12, label=T["op_leg"])
+                   color=REF_DARK, weight="bold")
+        g.plot([], [], color=REF_DARK, lw=0.9, marker=r"$\leftrightarrow$", ms=12, label=T["op_leg"])
     # legends in the column to the right of the graphs
     laps_h = g.get_lines()[:2 if cmp is not None else 1]
     if "throttle" in ref:
@@ -784,8 +788,11 @@ def _fmt(v, f="{:.0f}"):
     return "-" if v is None or not np.isfinite(v) else f.format(v)
 
 
-HEAD = 1.5          # corner G / throttle panel: room above the lines (x the highest value)
-CALLOUT_Y = 0.78    # peak callouts, as a fraction of the panel height (lines stay below 1 / HEAD)
+# corner G / throttle panel, as fractions of its height: the lines stay below 1 / HEAD; above them, in rows,
+# the peak callouts, the compared lap's close -> peak arrow and the analysed lap's one
+HEAD = 1.75
+CALLOUT_Y = 0.635
+OP_ROWS = {"cmp_": 0.735, "": 0.86}   # arrow height; its text sits just above
 
 
 def _peak_callouts(gg, r, s0, back, ahead, with_cmp):
@@ -815,6 +822,31 @@ def _peak_callouts(gg, r, s0, back, ahead, with_cmp):
         gg.text(tx, CALLOUT_Y, f"{g:.2f} G", transform=tr, ha="center", va="center", fontsize=8, weight="bold",
                 color=col, zorder=8, gid="peak_callout",
                 bbox=dict(boxstyle="round,pad=0.25", fc="white", ec=col, lw=0.9))
+
+
+def _op_arrows(gg, T, r, s0, back, ahead, with_cmp):
+    """Throttle closed -> lateral-G peak of each lap, as an arrow with its distance, one row per lap above
+    the peak callouts (from the left edge when the close is before the view)."""
+    tr = gg.get_xaxis_transform()
+    w = back + ahead
+    laps = [("", REF_DARK, T["op_arrow"])] + ([("cmp_", CMP_COLOR, T["op_arrow_cmp"])] if with_cmp else [])
+    for pre, col, txt in laps:
+        off, pk = r.get(pre + "off_s"), r.get(pre + "peak_s")
+        if off is None or pk is None or not -back <= pk - s0 <= ahead:
+            continue
+        y = OP_ROWS[pre]
+        xa, xb = max(off - s0, -back), pk - s0
+        gg.annotate("", xy=(xb, y), xytext=(xa, y), xycoords=tr, textcoords=tr, zorder=7,
+                    arrowprops=dict(arrowstyle="<->" if xa > -back else "-|>", color=col, lw=1.1, shrinkA=0, shrinkB=0))
+        # the words over the middle of the arrow, kept inside the panel when the arrow is near an edge
+        mid = (xa + xb) / 2
+        f = (mid + back) / w
+        x, ha = (xa, "left") if f < 0.25 else (xb, "right") if f > 0.75 else (mid, "center")
+        if ha == "left" and (xb + back) / w > 0.75:
+            x, ha = mid, "center"
+        gg.text(x, y + 0.02, txt.format(d=pk - off), transform=tr, ha=ha, va="bottom", fontsize=8, color=col,
+                weight="bold", zorder=7, gid="op_arrow",
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
 
 
 def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
@@ -890,7 +922,9 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
             labels.append(T[tk])
     op = (r["peak_s"] - off) if has_th and off is not None and r.get("peak_s") is not None else None
     if op is not None:
-        handles.append(Line2D([0], [0], color=RED, lw=0, marker=r"$\leftrightarrow$", ms=12))
+        arr = lambda c: Line2D([0], [0], color=c, lw=0, marker=r"$\leftrightarrow$", ms=12)
+        cmp_op = cmp is not None and r.get("cmp_off_s") is not None and r.get("cmp_peak_s") is not None
+        handles.append((arr(REF_DARK), arr(CMP_COLOR)) if cmp_op else arr(REF_DARK))
         labels.append(T["op_leg"])
     _spaced(fig.legend(handles, [_wrap(t, 20) for t in labels], loc="upper left", bbox_to_anchor=(0.385, 0.885),
                        fontsize=7.5, ncol=1, handlelength=2.4, handler_map={tuple: HandlerTuple(ndivide=None, pad=0.25)}, labelspacing=0.5, borderaxespad=0.0, frameon=False))
@@ -966,19 +1000,18 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     sp.set_xlim(-back, ahead)
     if not has_th:
         th.text(0.5, 0.5, "-", transform=th.transAxes, ha="center", va="center", color=MUTE)
-    elif off is not None and off - s0 < -back:
-        th.text(0.01, 0.55, T["cd_off_far"].format(d=s0 - off), transform=th.transAxes, fontsize=8, color=RED,
-                va="center", zorder=8, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
+    else:
+        # a close before the left edge: said in words, in the lap's colour (the arrow starts at the edge)
+        far = [(T["cd_off_far"], off, REF_DARK, 0.48)]
+        if cmp is not None:
+            far.append((T["cd_off_far_cmp"], r.get("cmp_off_s"), CMP_COLOR, 0.33))
+        for txt, o, col, y in far:
+            if o is not None and o - s0 < -back:
+                th.text(0.01, y, txt.format(d=s0 - o), transform=th.transAxes, fontsize=8, color=col, va="center",
+                        zorder=8, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
     _peak_callouts(gg, r, s0, back, ahead, cmp is not None)
-    if op is not None:
-        # throttle closed -> lateral G peak, drawn on the G graph (from the left edge when the close is off the view)
-        tr = gg.get_xaxis_transform()
-        xa, xb = max(off - s0, -back), r["peak_s"] - s0
-        gg.annotate("", xy=(xb, 0.90), xytext=(xa, 0.90), xycoords=tr, textcoords=tr, zorder=7,
-                    arrowprops=dict(arrowstyle="<->" if xa > -back else "-|>", color=RED, lw=1.1, shrinkA=0, shrinkB=0))
-        gg.text((xa + xb) / 2, 0.93, T["op_arrow"].format(d=op), transform=tr, ha="center", va="bottom", fontsize=8,
-                color=RED, weight="bold", zorder=7,
-                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
+    if has_th:
+        _op_arrows(gg, T, r, s0, back, ahead, cmp is not None and "throttle" in cmp)
 
     # ---- numbers under the map
     def diff(key_fn):
