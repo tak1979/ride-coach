@@ -256,8 +256,12 @@ class _OverlapSink:
             if bb.width < 1:
                 continue
             fb = fig.bbox
-            if bb.x0 < fb.x0 or bb.x1 > fb.x1 or bb.y0 < fb.y0 or bb.y1 > fb.y1:
-                self.problems.append((self.pages, t.get_text(), "off the page"))
+            # browsers draw the text up to ~8 % wider than it was laid out (font size snapped to the screen's
+            # pixels; measured 0.85-1.00 of the page for a note laid out at 0.93), so 10 % more must still fit
+            w, ha = bb.width * 0.10, t.get_horizontalalignment()
+            ex0, ex1 = (0, w) if ha == "left" else (w, 0) if ha == "right" else (w / 2, w / 2)
+            if bb.x0 - ex0 < fb.x0 or bb.x1 + ex1 > fb.x1 or bb.y0 < fb.y0 or bb.y1 > fb.y1:
+                self.problems.append((self.pages, t.get_text()[:30], "off the page"))
             w, ha = bb.width * grow, t.get_horizontalalignment()
             dx0, dx1 = (0, w) if ha == "left" else (w, 0) if ha == "right" else (w / 2, w / 2)
             boxes.append((t.get_text(), Bbox([[bb.x0 - dx0, bb.y0], [bb.x1 + dx1, bb.y1]]), bb))
@@ -294,6 +298,16 @@ def test_axis_labels_clear_the_tick_numbers():
         sink = _OverlapSink()
         _build(sink, df, laps, "t", "ja" if font else "en", None, origin, teacher=t)
     assert sink.problems == [], sink.problems
+    # a Drogger log adds a sentence to the corner-page note (throttle drawn 0.3 s later): with the longest
+    # teacher name, in both languages, the note still clears the graphs and stays on the page
+    from ride_report.report import THROTTLE_LEAD_S
+    dg, dl, do = webapi._load((ROOT / "sample" / "sample_ride.csv").read_text(encoding="utf-8"))
+    dg.attrs["preset"] = next(k for k, v in THROTTLE_LEAD_S.items() if v)
+    for lang in langs:
+        with matplotlib.rc_context({"font.family": font} if lang == "ja" else {}):
+            sink = _OverlapSink()
+            _build(sink, dg, dl, "t", lang, None, do, teacher=dict(t, df=dg))
+        assert sink.problems == [], (lang, sink.problems)
     # many laps (15 valid of 18) in the lap-time bars, numbers to 0.001 s
     import test_lap_distance as many
     df, laps, origin = webapi._load(many._csv(many.make_log([t + 0.123 for t in many.RIDER], many.RIDER_CUT)))

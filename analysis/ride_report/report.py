@@ -296,8 +296,32 @@ def _header(fig, no, title, take=None):
     fig.add_artist(Line2D([0.035, 0.965], [0.912, 0.912], lw=2.5, color=INK, transform=fig.transFigure))
 
 
-def _note(fig, text, y=0.025):
-    fig.text(0.035, y, text, fontsize=8, color=MUTE, wrap=True)
+def _note(fig, text, y=0.025, width=0.85):
+    """Small note at the foot of the page, wrapped to `width` of the page (not to its edge: browsers draw the
+    text up to ~8 % wider than matplotlib laid it out, and a line ending at the edge then ran off the page)."""
+    fs = 8
+    unit = fs * 0.55  # points per `_units` unit (half a full-width character, a little over for Latin text)
+    fig.text(0.035, y, _wrap_note(text, int(fig.get_figwidth() * 72 * width / unit)), fontsize=fs, color=MUTE,
+             linespacing=1.3)
+
+
+def _wrap_note(text, units):
+    """Greedy wrap by drawn width (`_units`), breaking after a space or 、。 near the end of a line."""
+    out = []
+    for para in text.split("\n"):
+        while _units(para) > units:
+            cut, u = 0, 0
+            for i, c in enumerate(para):
+                u += _units(c)
+                if u > units:
+                    break
+                cut = i + 1
+            brk = max(para.rfind(ch, 0, cut) for ch in " 、。，")
+            cut = brk + 1 if brk > cut * 3 // 4 else cut
+            out.append(para[:cut].rstrip())
+            para = para[cut:].lstrip()
+        out.append(para)
+    return "\n".join(out)
 
 
 def _box(ax, x, y, label, fontsize=9, **kw):
@@ -709,7 +733,7 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
     ratios = [r["open_ratio"] for r in rows if r.get("open_ratio") is not None]
     take = T["tg_take"].format(p=100 * float(np.median(ratios))) if ratios else None
     _header(fig, no, T["tg_title"], take)
-    gs = fig.add_gridspec(2, 1, height_ratios=[1, 1.25], left=0.085, right=0.83, top=0.84, bottom=0.12, hspace=0.22)
+    gs = fig.add_gridspec(2, 1, height_ratios=[1, 1.25], left=0.085, right=0.83, top=0.84, bottom=0.14, hspace=0.22)
     th = fig.add_subplot(gs[0])
     g = fig.add_subplot(gs[1], sharex=th)
     scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
@@ -932,7 +956,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     # ---- right: by distance from the slowest point
     # lateral G and throttle share one panel (G = solid, left axis; throttle = lighter dashed, right axis), so it shows at a
     # glance whether the throttle opens while the lateral G is still up
-    gs = fig.add_gridspec(3, 1, height_ratios=[0.85, 2.0, 0.85], left=0.60, right=0.925, top=0.87, bottom=0.14,
+    gs = fig.add_gridspec(3, 1, height_ratios=[0.85, 2.0, 0.85], left=0.60, right=0.925, top=0.87, bottom=0.165,
                           hspace=0.12)
     axs = [fig.add_subplot(gs[0])]
     axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2)]

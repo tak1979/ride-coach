@@ -34,3 +34,15 @@ def test_page_uses_no_other_hosts():
     text = (REPO / "web" / "index.html").read_text(encoding="utf-8") + (REPO / "web" / "app.js").read_text(encoding="utf-8")
     hosts = set(re.findall(r"https?://([a-z0-9.-]+)", text))
     assert hosts <= {"cdn.jsdelivr.net"}, hosts
+
+
+def test_phones_keep_the_report_text_at_its_size():
+    """Phones enlarge small text by themselves (iOS Safari text autosizing, Chrome font boosting). The report
+    pages are inline SVG laid out to the point by matplotlib; text drawn larger ran into its neighbours on an
+    iPhone (legend lines over each other, labels over tick numbers, values out of their callouts)."""
+    import re
+    css = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+    html_rule = re.search(r"(?m)^\s*html\s*\{([^}]*)\}", css)
+    assert html_rule, "no html { ... } rule"
+    for prop in ("-webkit-text-size-adjust", "text-size-adjust"):
+        assert re.search(rf"(?<![\w-]){re.escape(prop)}\s*:\s*100%", html_rule.group(1)), prop
