@@ -152,7 +152,7 @@ class _OverlapSink:
     font than the one the page was laid out with, and the labels must still clear them."""
 
     def __init__(self, grow=0.4):
-        self.grow, self.pages, self.problems = grow, 0, []
+        self.grow, self.pages, self.problems, self.callouts = grow, 0, [], []
 
     def savefig(self, fig):
         from matplotlib.transforms import Bbox
@@ -184,6 +184,27 @@ class _OverlapSink:
                         self.problems.append((self.pages, lab.get_text(), t.get_text()))
         self._texts_apart(fig, r)
         self._legends_clear(fig, r)
+        self._callouts_clear(fig, r)
+
+    def _callouts_clear(self, fig, r):
+        """The lateral-G peak callouts sit off the curves (G and throttle) of their panel."""
+        from matplotlib.text import Text
+
+        found = [t for t in fig.findobj(Text) if t.get_gid() == "peak_callout"]
+        self.callouts.append(len(found))
+        for t in found:
+            bb = t.get_bbox_patch().get_window_extent(r)
+            for ax in fig.axes:
+                if ax.bbox.bounds != t.axes.bbox.bounds:  # its panel and the twin (throttle) axes
+                    continue
+                for ln in ax.get_lines():
+                    xy = ln.get_xydata()
+                    if len(xy) < 3:  # marks and vertical guide lines
+                        continue
+                    pts = ln.get_transform().transform(xy)
+                    inside = ((pts[:, 0] > bb.x0) & (pts[:, 0] < bb.x1) & (pts[:, 1] > bb.y0) & (pts[:, 1] < bb.y1))
+                    if inside.any():
+                        self.problems.append((self.pages, t.get_text(), "callout on a line"))
 
     def _legends_clear(self, fig, r):
         """Every legend stays off the maps and graphs other than its own (they sit beside them)."""
@@ -247,6 +268,7 @@ def test_axis_labels_clear_the_tick_numbers():
             _build(sink, df, laps, "t", lang, None, origin)
         assert sink.pages == 9
         assert sink.problems == [], (lang, sink.problems)
+        assert sink.callouts[5:] == [2, 2, 2, 2]  # each corner page: the lap and the compared lap
     # a long teacher name in the legends beside the graphs
     from ride_report.laps import best_lap
     t = {"df": df, "lap": best_lap(laps), "label": "長い名前のライダー2026-11-01_5_dlogLap"}

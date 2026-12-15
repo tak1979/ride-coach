@@ -784,6 +784,39 @@ def _fmt(v, f="{:.0f}"):
     return "-" if v is None or not np.isfinite(v) else f.format(v)
 
 
+HEAD = 1.5          # corner G / throttle panel: room above the lines (x the highest value)
+CALLOUT_Y = 0.78    # peak callouts, as a fraction of the panel height (lines stay below 1 / HEAD)
+
+
+def _peak_callouts(gg, r, s0, back, ahead, with_cmp):
+    """The lateral-G peak value of each lap in a callout above the lines, with a leader to the peak mark:
+    warm for the analysed lap, cool for the compared one. Two peaks close together are pushed apart."""
+    pts = []
+    for pre, col in (("", REF_DARK), ("cmp_", CMP_COLOR)) if with_cmp else (("", REF_DARK),):
+        v, g = r.get(pre + "peak_s"), r.get(pre + "peak_g")
+        if v is not None and g is not None and -back <= v - s0 <= ahead:
+            pts.append([v - s0, g, col])
+    if not pts:
+        return
+    w = back + ahead
+    lo, hi = -back + 0.10 * w, ahead - 0.10 * w   # a callout is about 0.15 of the panel wide
+    for p in pts:
+        p.append(min(max(p[0], lo), hi))
+    if len(pts) == 2:
+        pts.sort(key=lambda p: p[0])
+        gap = 0.24 * w
+        if pts[1][3] - pts[0][3] < gap:
+            mid = min(max((pts[0][3] + pts[1][3]) / 2, lo + gap / 2), hi - gap / 2)
+            pts[0][3], pts[1][3] = mid - gap / 2, mid + gap / 2
+    tr = gg.get_xaxis_transform()
+    for x, g, col, tx in pts:
+        gg.annotate("", xy=(x, g), xycoords="data", xytext=(tx, CALLOUT_Y), textcoords=tr, zorder=7,
+                    arrowprops=dict(arrowstyle="-", color=col, lw=0.8, shrinkA=0, shrinkB=4))
+        gg.text(tx, CALLOUT_Y, f"{g:.2f} G", transform=tr, ha="center", va="center", fontsize=8, weight="bold",
+                color=col, zorder=8, gid="peak_callout",
+                bbox=dict(boxstyle="round,pad=0.25", fc="white", ec=col, lw=0.9))
+
+
 def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     """One corner on one page (after the BMC / Okegawa corner analysis): the riding line with the control
     points on the left, speed / lateral G / throttle / path radius by distance on the right, and the numbers."""
@@ -913,11 +946,16 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     gg.axhline(LEAN_G, color="#999999", lw=0.7, ls=":")
     sp.set_ylabel(T["speed_kmh"], fontsize=8.5)
     gg.set_ylabel(T["lat_short"], fontsize=8.5)
-    gg.set_ylim(0, max(0.6, float(_abs_g(ref)[win(ref["s"])].max()) * 1.15))
+    # the lines keep to the lower two thirds; the band above holds the peak callouts and the close -> peak arrow
+    gtop = float(_abs_g(ref)[win(ref["s"])].max())
+    if cmp is not None and np.any(win(cs)):
+        gtop = max(gtop, float(_abs_g(cmp)[win(cs)].max()))
+    gg.set_ylim(0, max(0.6, gtop) * HEAD)
     gg.set_zorder(th.get_zorder() + 1)   # G line and its marks above the throttle lines
     gg.patch.set_visible(False)
     th.set_ylabel(T["throttle"], fontsize=8.5)
-    th.set_ylim(0, 108)
+    th.set_ylim(0, 100 * HEAD)
+    th.set_yticks(range(0, 101, 20))
     th.grid(False)
     th.spines["right"].set_visible(True)
     rr.set_ylabel(T["radius"], fontsize=8.5)
@@ -931,6 +969,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     elif off is not None and off - s0 < -back:
         th.text(0.01, 0.55, T["cd_off_far"].format(d=s0 - off), transform=th.transAxes, fontsize=8, color=RED,
                 va="center", zorder=8, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
+    _peak_callouts(gg, r, s0, back, ahead, cmp is not None)
     if op is not None:
         # throttle closed -> lateral G peak, drawn on the G graph (from the left edge when the close is off the view)
         tr = gg.get_xaxis_transform()
