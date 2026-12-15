@@ -23,10 +23,10 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     assert "webapi.py" in files and all((out / "ride_report" / f).exists() for f in files)
     veh = json.loads((out / "vehicles" / "index.json").read_text(encoding="utf-8"))
     assert veh[0]["id"] == "yz250f_2020"  # the default for a new run
-    assert {v["id"] for v in veh} >= {"yz250f_2020", "wr250x", "wr250r", "ktm690smcr"}
+    assert {v["id"] for v in veh} >= {"yz250f_2020", "wr250x", "wr250r", "ktmsmcr"}
     # the analysed run picks only YZ250F or WR250X; the built-in teachers' bikes are teacher-only
     assert [v["id"] for v in veh if not v["teacher_only"]] == ["yz250f_2020", "wr250x"]
-    assert {v["id"] for v in veh if v["teacher_only"]} == {"wr250r", "ktm690smcr"}
+    assert {v["id"] for v in veh if v["teacher_only"]} == {"wr250r", "ktmsmcr"}
     # built-in teachers: the list, each CSV it names, and a vehicle that exists
     tl = json.loads((out / "teachers" / "index.json").read_text(encoding="utf-8"))
     assert {t["name"] for t in tl} == {"WRR-tomin", "SMR-tomin"}
@@ -76,3 +76,16 @@ def test_analysed_run_vehicle_list_leaves_out_teacher_only_bikes():
     assert 'fillSelect($("vehicleSel"), own.map(' in js  # the analysed run's list
     assert 'fillSelect($("teacherVehicleSel"), S.vehicles.map(' in js  # the teacher's list keeps every bike
     assert 'id="vehNote"' in (REPO / "web" / "index.html").read_text(encoding="utf-8")
+
+
+def test_a_vehicle_id_saved_before_a_rename_is_still_found():
+    """Runs keep the vehicle id they were saved with: the page maps an old id that differs only in digits
+    (the KTM file lost its displacement) to today's file, and every id it reads goes through that."""
+    import re
+    js = (REPO / "web" / "app.js").read_text(encoding="utf-8")
+    assert "const vehicleId = (id) =>" in js and 'x.replace(/[0-9]/g, "")' in js
+    assert "vehicleId(st.vehicle)" in js and js.count("vehicleId(t.settings.vehicle)") == 2
+    ids = [p.stem for p in (REPO / "vehicles").glob("*.json")]
+    key = [re.sub(r"[0-9]", "", i) for i in ids]
+    assert len(set(key)) == len(key)  # no two files look alike without their digits
+    assert re.sub(r"[0-9]", "", "ktm123smcr") in key  # the old KTM id (digits in the middle) still finds a file

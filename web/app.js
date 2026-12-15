@@ -219,8 +219,9 @@ async function selectRun(id) {
   // only YZ250F and WR250X for the analysed run; a teacher-only vehicle (the built-in teachers' bikes) saved
   // on an older run shows the default instead, and is replaced when the run is analysed or its settings change
   const own = analysisVehicles();
-  fillSelect($("vehicleSel"), own.map((v) => [v.id, v.name]), st.vehicle || own[0].id);
-  const old = st.vehicle && !own.some((v) => v.id === st.vehicle) ? S.vehicles.find((v) => v.id === st.vehicle) : null;
+  const sv = vehicleId(st.vehicle);
+  fillSelect($("vehicleSel"), own.map((v) => [v.id, v.name]), sv || own[0].id);
+  const old = sv && !own.some((v) => v.id === sv) ? S.vehicles.find((v) => v.id === sv) : null;
   $("vehNote").textContent = old ? `保存されていた車種 ${old.name} は解析する走行には選べないため、${own[0].name} にしています` : "";
   await renderRiders(st.rider || "");
   S.info = null;
@@ -262,6 +263,15 @@ async function unselectRun() {
 }
 // vehicles for the analysed run (all of them stay available for a teacher)
 const analysisVehicles = () => S.vehicles.filter((v) => !v.teacher_only);
+// a vehicle id saved on a run, as an id of today's list: a renamed vehicle file (its id changed but for the
+// digits, e.g. the displacement taken out of the name) is found by the letters; an unknown id gives ""
+const vehicleId = (id) => {
+  if (!id) return "";
+  if (S.vehicles.some((v) => v.id === id)) return id;
+  const key = (x) => x.replace(/[0-9]/g, "");
+  const hit = S.vehicles.filter((v) => key(v.id) === key(id));
+  return hit.length === 1 ? hit[0].id : "";
+};
 function fillSelect(sel, items, value) {
   sel.innerHTML = "";
   // items: [value, text, disabled?]; a disabled item is shown but cannot be chosen (nor restored from settings)
@@ -306,7 +316,7 @@ function renderTeacherVehicle() {
   const on = S.vehicles.length > 0 && (b || (!!t && t.id !== S.selId));
   $("teacherVehBox").hidden = !on;
   if (!on) return;
-  fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), b ? b.vehicle : t.settings.vehicle || $("vehicleSel").value);
+  fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), b ? b.vehicle : vehicleId(t.settings.vehicle) || $("vehicleSel").value);
   $("teacherVehicleSel").disabled = !!b;
 }
 async function teacherRider(t, veh) {
@@ -377,7 +387,7 @@ async function runAnalysis(withPdf) {
   const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: null, compare: { kind: c.kind === "auto" ? "auto" : "teacher" }, pdf: !!withPdf, image_format: "svg" };
   if (c.kind === "teacher") {
     const t = c.t;
-    const tv = t.settings.vehicle || st.vehicle;
+    const tv = vehicleId(t.settings.vehicle) || st.vehicle;
     opts.teacher = { csv: t.csv, label: t.name.replace(/\.[^.]+$/, ""), vehicle: await vehicleData(tv), rider: await teacherRider(t, tv) };
   } else if (c.kind === "builtin") {
     const b = c.b;
