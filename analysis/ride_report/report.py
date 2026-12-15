@@ -790,9 +790,9 @@ def _fmt(v, f="{:.0f}"):
 
 # corner G / throttle panel, as fractions of its height: the lines stay below 1 / HEAD; above them, in rows,
 # the peak callouts, the compared lap's close -> peak arrow and the analysed lap's one
-HEAD = 1.75
-CALLOUT_Y = 0.635
-OP_ROWS = {"cmp_": 0.735, "": 0.86}   # arrow height; its text sits just above
+HEAD = 2.0
+CALLOUT_Y = 0.64     # well clear of the peak marks below (phones draw the text larger)
+OP_ROWS = {"cmp_": 0.75, "": 0.87}   # arrow height; its text sits just above
 
 
 def _peak_callouts(gg, r, s0, back, ahead, with_cmp):
@@ -932,7 +932,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     # ---- right: by distance from the slowest point
     # lateral G and throttle share one panel (G = solid, left axis; throttle = lighter dashed, right axis), so it shows at a
     # glance whether the throttle opens while the lateral G is still up
-    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.60, right=0.925, top=0.87, bottom=0.14,
+    gs = fig.add_gridspec(3, 1, height_ratios=[0.85, 2.0, 0.85], left=0.60, right=0.925, top=0.87, bottom=0.14,
                           hspace=0.12)
     axs = [fig.add_subplot(gs[0])]
     axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2)]
@@ -987,7 +987,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     gg.set_ylim(0, max(0.6, gtop) * HEAD)
     gg.set_zorder(th.get_zorder() + 1)   # G line and its marks above the throttle lines
     gg.patch.set_visible(False)
-    th.set_ylabel(T["throttle"], fontsize=8.5)
+    th.set_ylabel(T["throttle"], fontsize=8.5, labelpad=12)  # clear of "100" drawn wider on a phone
     th.set_ylim(0, 100 * HEAD)
     th.set_yticks(range(0, 101, 20))
     th.grid(False)

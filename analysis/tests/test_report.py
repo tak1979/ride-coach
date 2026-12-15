@@ -145,6 +145,12 @@ def test_drogger_throttle_is_drawn_0_3_s_later():
     assert ch["throttle"][np.searchsorted(t, 10.05)] == 0
 
 
+def _drawn_ticklabels(axis):
+    """(label, location) of the major ticks, on the side they are drawn (a twin axes uses the right side)."""
+    return [(tk.label2 if tk.label2.get_visible() and not tk.label1.get_visible() else tk.label1, loc)
+            for tk, loc in zip(axis.get_major_ticks(), axis.get_majorticklocs())]
+
+
 class _OverlapSink:
     """Stands in for PdfPages: draws each page and records axis labels that touch their tick numbers.
 
@@ -170,7 +176,7 @@ class _OverlapSink:
                 if lb.x0 < fb.x0 + 2 or lb.x1 > fb.x1 - 2 or lb.y0 < fb.y0 + 2:  # pushed off the page
                     self.problems.append((self.pages, lab.get_text(), "off the page"))
                 lo, hi = sorted(axis.get_view_interval())
-                for t, loc in zip(axis.get_majorticklabels(), axis.get_majorticklocs()):
+                for t, loc in _drawn_ticklabels(axis):
                     if not t.get_visible() or not t.get_text() or not lo <= loc <= hi:
                         continue
                     tb = t.get_window_extent(r)
@@ -189,20 +195,30 @@ class _OverlapSink:
     def _callouts_clear(self, fig, r):
         """The lateral-G peak callouts and the close -> peak distances sit off the curves (G and throttle)."""
         from matplotlib.text import Text
+        from matplotlib.transforms import Bbox
 
         found = [t for t in fig.findobj(Text) if t.get_gid() in ("peak_callout", "op_arrow")]
         self.callouts.append(sum(t.get_gid() == "peak_callout" for t in found))
         self.ops.append(sum(t.get_gid() == "op_arrow" for t in found))
         for t in found:
-            bb = t.get_bbox_patch().get_window_extent(r)
+            b0 = t.get_bbox_patch().get_window_extent(r)
+            gw, gh = b0.width * 0.15, b0.height * 0.15   # drawn up to 30 % larger on a phone
+            bb = Bbox([[b0.x0 - gw, b0.y0 - gh], [b0.x1 + gw, b0.y1 + gh]])
             for ax in fig.axes:
                 if ax.bbox.bounds != t.axes.bbox.bounds:  # its panel and the twin (throttle) axes
                     continue
                 for ln in ax.get_lines():
                     xy = ln.get_xydata()
-                    if len(xy) < 3:  # marks and vertical guide lines
-                        continue
                     pts = ln.get_transform().transform(xy)
+                    if len(xy) < 3:
+                        # a mark (peak, lean-in ...): its whole symbol stays off the callout; guide lines are skipped
+                        if ln.get_marker() in (None, "None", "") or len(xy) != 1:
+                            continue
+                        rad = ln.get_markersize() * fig.dpi / 72 / 2 + 1
+                        (px, py), = pts
+                        if bb.x0 - rad < px < bb.x1 + rad and bb.y0 - rad < py < bb.y1 + rad:
+                            self.problems.append((self.pages, t.get_text(), "callout on a mark"))
+                        continue
                     inside = ((pts[:, 0] > bb.x0) & (pts[:, 0] < bb.x1) & (pts[:, 1] > bb.y0) & (pts[:, 1] < bb.y1))
                     if inside.any():
                         self.problems.append((self.pages, t.get_text(), "callout on a line"))
@@ -228,7 +244,7 @@ class _OverlapSink:
         for ax in fig.axes:
             for axis in (ax.xaxis, ax.yaxis):
                 lo, hi = sorted(axis.get_view_interval())
-                for t, loc in zip(axis.get_majorticklabels(), axis.get_majorticklocs()):
+                for t, loc in _drawn_ticklabels(axis):
                     if not ax.axison or not lo - 1e-9 <= loc <= hi + 1e-9:
                         hidden.add(id(t))
                 hidden.update(id(t) for t in axis.get_minorticklabels())
