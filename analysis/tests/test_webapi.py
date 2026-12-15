@@ -127,6 +127,32 @@ def test_drogger_cleaning_and_rpm_summary():
     assert df.throttle.max() == 100 and df.lap.min() >= 0  # clipped; Lap = -1 rows removed
 
 
+def test_teacher_has_its_own_vehicle():
+    """Teacher and analysed run on different bikes: the teacher's gear estimate uses the teacher's vehicle."""
+    csv = drogger_csv()  # made-up log with rpm, used for both runs
+    wr = load_json(REPO / "vehicles" / "wr250x.json")
+    o = {"lang": "en", "vehicle": VEHICLE, "image_format": "svg", "compare": {"kind": "teacher"},
+         "teacher": {"csv": csv, "label": "T", "vehicle": wr}}
+    r = json.loads(webapi.analyze(csv, json.dumps(o)))
+    text = r["text"]
+    assert f"車種: {VEHICLE['name']}" in text and f"教師データの車種: {wr['name']}" in text
+    df, _, _ = webapi._load(csv)
+    own = [l for l in webapi._rpm_lines(df, wr, None, "教師データの") if "推定ギア" in l]
+    as_main = [l for l in webapi._rpm_lines(df, VEHICLE, None, "教師データの") if "推定ギア" in l]
+    assert own and own[0] in text and own[0] != as_main[0]
+    assert as_main[0] not in text
+    # the summary page names both vehicles
+    page1 = base64.b64decode(r["pages"][0]).decode()
+    assert VEHICLE["name"] in page1 and wr["name"] in page1
+
+    # no teacher vehicle given -> the analysed run's vehicle; no teacher -> no teacher lines
+    o["teacher"].pop("vehicle")
+    text = json.loads(webapi.analyze(csv, json.dumps(o)))["text"]
+    assert f"教師データの車種: {VEHICLE['name']}" in text and as_main[0] in text
+    text = json.loads(webapi.analyze(csv, json.dumps({"lang": "en", "vehicle": wr})))["text"]
+    assert "教師データ" not in text
+
+
 def test_estimate_gear_lean_correction():
     # Upright 4th gear, and the same wheel speed leaning: rpm is higher but the gear stays 4th.
     up = estimate_gear([126 * 100], [100], [0.0], VEHICLE)

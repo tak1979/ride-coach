@@ -22,7 +22,8 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     files = json.loads((out / "pyfiles.json").read_text())
     assert "webapi.py" in files and all((out / "ride_report" / f).exists() for f in files)
     veh = json.loads((out / "vehicles" / "index.json").read_text(encoding="utf-8"))
-    assert veh[0]["id"] == "yz250f_2020"
+    assert veh[0]["id"] == "yz250f_2020"  # the default for a new run
+    assert {v["id"] for v in veh} >= {"yz250f_2020", "wr250x", "wr250r", "ktm690smcr"}
     assert json.loads((out / "riders" / "index.json").read_text(encoding="utf-8"))[0]["vehicle"] == "yz250f_2020"
     manifest = json.loads((out / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert manifest["share_target"]["method"] == "POST"

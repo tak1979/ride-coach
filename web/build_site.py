@@ -21,6 +21,8 @@ FONTS = ["MPLUS1p-Regular.ttf", "MPLUS1p-Bold.ttf", "OFL.txt"]
 PAGE_FILES = ["index.html", "app.js", "sw.js", "manifest.webmanifest"]
 
 
+DEFAULT_VEHICLE = "yz250f_2020"
+
 def make_icon(path, size):
     """A plain PNG made with the standard library: dark tile, blue ring (a lap), orange dot (the rider)."""
     import math
@@ -88,7 +90,8 @@ def build(out, font_cache=None):
         d = out / kind
         d.mkdir()
         items = []
-        for p in sorted((ROOT / kind).glob("*.json")):
+        # the first vehicle is the default for a new run: keep YZ250F there, the rest by file name
+        for p in sorted((ROOT / kind).glob("*.json"), key=lambda q: (q.stem != DEFAULT_VEHICLE, q.stem)):
             data = json.loads(p.read_text(encoding="utf-8"))
             shutil.copy(p, d / p.name)
             items.append({"id": p.stem, "name": data.get("name", p.stem), "vehicle": data.get("vehicle")})

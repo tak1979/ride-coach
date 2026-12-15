@@ -165,7 +165,11 @@ async function setTeacher(id) {
   await setMeta("teacherId", id);
   await touch();
   await refreshRuns();
-  if (S.selId) renderCompareOptions();
+  if (S.selId) {
+    renderCompareOptions();
+    renderTeacherVehicle();
+    await updateTeacherKappaNote();
+  }
 }
 async function addRun(name, csv) {
   if (!csv || csv.split("\n").length < 5) throw new Error("CSV として読めませんでした");
@@ -208,8 +212,10 @@ async function selectRun(id) {
   }
   renderLapOptions();
   renderCompareOptions();
+  renderTeacherVehicle();
   $("runBtn").disabled = !S.ready || !S.info;
   await updateKappaNote();
+  await updateTeacherKappaNote();
 }
 async function refreshRunListOnly() {
   document.querySelectorAll("#runList li").forEach((li, i) => {
@@ -269,6 +275,40 @@ function renderCompareOptions() {
   const c = run.settings.compare;
   fillSelect($("cmpSel"), items, c ? (c.kind === "lap" ? `lap:${c.no}` : c.kind) : "auto");
 }
+// the teacher's vehicle is kept on the teacher run itself (its settings.vehicle), so it follows that run
+// to every analysis it is compared with, and is the same choice as when that run is analysed on its own
+const teacherRun = () => S.runs.find((r) => r.id === S.teacherId);
+function renderTeacherVehicle() {
+  const t = teacherRun();
+  const on = $("cmpSel").value === "teacher" && !!t && S.vehicles.length > 0;
+  $("teacherVehBox").hidden = !on;
+  if (!on) return;
+  fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), t.settings.vehicle || $("vehicleSel").value);
+}
+async function teacherRider(t, veh) {
+  // the teacher run's own rider setting, only when it was made for this vehicle
+  const rid = t.settings.rider;
+  const r = rid ? S.riders.find((x) => x.id === rid) : null;
+  return r && (!r.vehicle || r.vehicle === veh) ? await riderData(rid) : null;
+}
+async function updateTeacherKappaNote() {
+  const t = teacherRun();
+  if ($("teacherVehBox").hidden || !t) return;
+  const veh = $("teacherVehicleSel").value;
+  const v = await vehicleData(veh);
+  const r = await teacherRider(t, veh);
+  const own = r && r.lean_kappa != null;
+  $("teacherKappaNote").textContent = `教師の κ = ${own ? r.lean_kappa : v.lean_kappa}（${own ? "ライダー設定" : "車種の初期値"}）`;
+}
+async function saveTeacherVehicle() {
+  const t = teacherRun();
+  if (!t || $("teacherVehBox").hidden) return;
+  const veh = $("teacherVehicleSel").value;
+  if (t.settings.vehicle !== veh) {
+    t.settings = { ...t.settings, vehicle: veh };
+    await putRun(t);
+  }
+}
 async function updateKappaNote() {
   const veh = $("vehicleSel").value;
   if (!veh) return;
@@ -289,9 +329,12 @@ async function saveSettings() {
     compare: cv.startsWith("lap:") ? { kind: "lap", no: Number(cv.slice(4)) } : { kind: cv },
   };
   await putRun(run);
+  renderTeacherVehicle();
+  await saveTeacherVehicle();
   await touch();
   await backupStatus();
   await updateKappaNote();
+  await updateTeacherKappaNote();
 }
 
 // ---------- analysis ----------
@@ -304,7 +347,8 @@ async function runAnalysis(withPdf) {
   if (st.compare.kind === "teacher") {
     const t = S.runs.find((r) => r.id === S.teacherId);
     if (!t) { alert("教師データが選ばれていません"); return; }
-    opts.teacher = { csv: t.csv, label: t.name.replace(/\.[^.]+$/, "") };
+    const tv = t.settings.vehicle || st.vehicle;
+    opts.teacher = { csv: t.csv, label: t.name.replace(/\.[^.]+$/, ""), vehicle: await vehicleData(tv), rider: await teacherRider(t, tv) };
   }
   $("runBtn").disabled = true;
   $("runMsg").textContent = "解析しています…（数秒〜十数秒）";
@@ -431,6 +475,7 @@ async function boot() {
   $("sampleBtn").onclick = async () => { const t = await (await fetch(v("sample/sample_ride.csv"))).text(); await addRun("sample_ride.csv（架空ログ）", t); };
   $("vehicleSel").onchange = async () => { await renderRiders(""); await saveSettings(); };
   for (const id of ["riderSel", "mainSel", "cmpSel"]) $(id).onchange = saveSettings;
+  $("teacherVehicleSel").onchange = async () => { await saveTeacherVehicle(); await updateTeacherKappaNote(); await touch(); await backupStatus(); };
   $("runBtn").onclick = () => runAnalysis(false);
   $("pdfBtn").onclick = () => runAnalysis(true);
   $("exportBtn").onclick = exportBackup;

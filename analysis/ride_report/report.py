@@ -71,6 +71,7 @@ TEXT = {
         "note_invalid": "灰色の周（＊）は比較に使っていない周：距離不足・超過＝走行距離が中央値と5%以上違う\n"
                         "（コースの一部を通っていない等。タイムに関係なく除外）／遅い周＝アウトラップ・ピット等",
         "meta": "{n}周を記録（有効 {v} 周）／位置・速度は GPS、G は GPS から計算した推定値",
+        "veh": "／車種: {main}", "veh_t": "（教師: {t}）",
         "more": "ほか {n} 周は省略",
         "map": "走行ライン", "map_take": "最高速 {vmax:.0f} km/h ／ 最低速 {vmin:.0f} km/h",
         "speed_kmh": "速度 [km/h]",
@@ -127,6 +128,7 @@ TEXT = {
         "note_invalid": "Grey laps (*) are not used for comparisons: too short/long = distance 5% or more off the median\n"
                         "(part of the course cut; excluded whatever the time) / slow = out-lap, pit, ...",
         "meta": "{n} laps recorded ({v} valid) / position and speed from GPS, G estimated from GPS",
+        "veh": " / bike: {main}", "veh_t": " (teacher: {t})",
         "more": "{n} more laps not shown",
         "map": "Riding line", "map_take": "Top {vmax:.0f} km/h / slowest {vmin:.0f} km/h",
         "speed_kmh": "Speed [km/h]",
@@ -348,11 +350,15 @@ def _card(fig, x, y, w, h, name, value, color, sub=None):
 
 # ---------------------------------------------------------------- pages
 
-def _page_summary(pdf, T, df, laps, best, title):
+def _page_summary(pdf, T, df, laps, best, title, vehicles=None):
     fig = plt.figure(figsize=A4_LANDSCAPE)
     fig.text(0.035, 0.935, f"{title}　{T['summary']}", fontsize=20, weight="bold", color=INK, va="center")
     valid = [l for l in laps if l.get("valid")]
     meta = T["meta"].format(n=len(laps), v=len(valid))
+    if vehicles and vehicles[0]:
+        meta += T["veh"].format(main=vehicles[0])
+        if vehicles[1]:
+            meta += T["veh_t"].format(t=vehicles[1])
     if df.attrs.get("show_source"):  # off by default: file names often contain dates and places
         meta += f"／{T['source']}: {df.attrs.get('source', '')}"
     fig.text(0.035, 0.885, meta, fontsize=9, color=MUTE, va="center")
@@ -1334,21 +1340,23 @@ def corner_rows(ref, cmp=None, window_m=40.0, corners=None):
     return rows
 
 
-def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False):
+def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False, vehicles=None):
     with matplotlib.rc_context(STYLE):
-        _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no, teacher, no_compare)
+        _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no, teacher, no_compare, vehicles)
 
 
-def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False):
+def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False,
+                 vehicles=None):
     """Write the pages to `pdf` (PdfPages or PngSink).
 
     main_no    : lap number to treat as the main lap (default: the best lap)
     teacher    : dict(df=, lap=, label=) -> compare the main lap with this lap of another log
     no_compare : draw no comparison lap
+    vehicles   : (analysed run's vehicle name, teacher's vehicle name or None), shown on the summary page
     """
     T = TEXT[lang]
     best = best_lap(laps)
-    _page_summary(pdf, T, df, laps, best, title)
+    _page_summary(pdf, T, df, laps, best, title, vehicles)
     if best is None:
         ch = lap_channels(df, 0, len(df) - 1, origin)
         fig = plt.figure(figsize=A4_LANDSCAPE)

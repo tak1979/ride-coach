@@ -196,16 +196,49 @@ def _corner_section(ref, cmp, main, cmp_desc):
     return out
 
 
-def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
-    """The same shape every time, meant to be pasted into a chat with an AI coach."""
+def _kappa_text(vehicle, rider):
+    kappa = resolve_kappa(vehicle, rider)
+    who = f"ライダー設定 {rider.get('name')}" if rider and rider.get("lean_kappa") is not None else "車種の初期値"
+    return f"{kappa:.2f} ({who})"
+
+
+def _rpm_lines(df, vehicle, rider, who=""):
+    """Max rpm, share of the usable rpm range and estimated gear share, each with this run's own vehicle.
+    `who` prefixes each line ("教師データの" for the teacher). No lines when the log has no rpm."""
+    if "rpm" not in df or not df.rpm.notna().any():
+        return []
+    ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
+    out = [f"{who}最高回転: {df.rpm.max():.0f} rpm"]
+    moving = df.speed > 30
+    rng = vehicle.get("drivetrain", {}).get("usable_rpm_range")
+    if rng:
+        r = df.rpm[moving].dropna()
+        if len(r):
+            out.append(f"{who}使いたい回転の幅 {rng[0]}-{rng[1]} rpm に入っていた割合: "
+                       f"{100 * ((r >= rng[0]) & (r <= rng[1])).mean():.0f}% / {rng[1]} rpm 超: {100 * (r > rng[1]).mean():.0f}%")
+    if vehicle.get("rpm_per_kmh") and moving.any():
+        ok = moving & df.rpm.notna()
+        g = estimate_gear(df.rpm[ok].values, df.speed[ok].values, ay[ok.values], vehicle, rider)
+        share = ", ".join(f"{n}速 {100 * (g == n).mean():.0f}%"
+                          for n in range(1, len(vehicle["rpm_per_kmh"]) + 1) if (g == n).any())
+        out.append(f"{who}推定ギアの時間割合(30km/h超): {share}")
+    return out
+
+
+def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None, teacher=None):
+    """The same shape every time, meant to be pasted into a chat with an AI coach.
+
+    teacher: dict(df=, vehicle=, rider=) when the comparison is a teacher log; its vehicle may differ from `vehicle`.
+    """
     best = best_lap(laps)
     ay = lateral_g(df.lat.values, df.lon.values, df.t.values)
     ax = long_g(df.speed.values, df.t.values)
-    kappa = resolve_kappa(vehicle, rider)
-    who = f"ライダー設定 {rider.get('name')}" if rider and rider.get("lean_kappa") is not None else "車種の初期値"
     out = [f"# {REPORT_TITLE['ja']}：走行データ要約", ""]
     out.append(f"車種: {vehicle.get('name', '-')}")
-    out.append(f"κ(バンク時の回転上昇係数): {kappa:.2f} ({who})")
+    out.append(f"κ(バンク時の回転上昇係数): {_kappa_text(vehicle, rider)}")
+    if teacher is not None:
+        out.append(f"教師データの車種: {teacher['vehicle'].get('name', '-')}")
+        out.append(f"教師データの κ: {_kappa_text(teacher['vehicle'], teacher.get('rider'))}")
     valid = [l for l in laps if l.get("valid")]
     out.append(f"周回数(有効/全体): {len(valid)} / {len(laps)}")
     out.append(f"ベストラップ: {fmt_time(best['time'])} (周 {best['no']})" if best else "ベストラップ: -")
@@ -219,20 +252,9 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
     out.append(f"最高速: {df.speed.max():.1f} km/h")
     out.append(f"最大横G: {np.abs(ay).max():.2f} G (GPS推定、実際より小さめ)")
     out.append(f"最大減速G: {-ax.min():.2f} G (GPS推定)")
-    if "rpm" in df and df.rpm.notna().any():
-        rng = vehicle.get("drivetrain", {}).get("usable_rpm_range")
-        out.append(f"最高回転: {df.rpm.max():.0f} rpm")
-        moving = df.speed > 30
-        if rng:
-            r = df.rpm[moving].dropna()
-            if len(r):
-                out.append(f"使いたい回転の幅 {rng[0]}-{rng[1]} rpm に入っていた割合: "
-                           f"{100 * ((r >= rng[0]) & (r <= rng[1])).mean():.0f}% / {rng[1]} rpm 超: {100 * (r > rng[1]).mean():.0f}%")
-        if vehicle.get("rpm_per_kmh") and moving.any():
-            g = estimate_gear(df.rpm[moving].values, df.speed[moving].values, ay[moving.values], vehicle, rider)
-            share = ", ".join(f"{n}速 {100 * (g == n).mean():.0f}%"
-                              for n in range(1, len(vehicle["rpm_per_kmh"]) + 1) if (g == n).any())
-            out.append(f"推定ギアの時間割合(30km/h超): {share}")
+    out += _rpm_lines(df, vehicle, rider)
+    if teacher is not None:
+        out += _rpm_lines(teacher["df"], teacher["vehicle"], teacher.get("rider"), "教師データの")
     out.append("")
     out.append("## 周回表")
     out.append("周 | タイム | ベスト差 | 最高速 | 最低速 | 有効")
@@ -259,7 +281,8 @@ def analyze(csv_text, options_json):
     """Run one analysis.
 
     options: {lang, title, vehicle, rider, main_no, compare: {kind: auto|lap|teacher|none, no},
-              teacher: {csv, label}, pdf: bool}
+              teacher: {csv, label, vehicle?, rider?}, pdf: bool}
+    The teacher's vehicle (default: the same as the analysed run's) is used for the teacher's gear estimate.
     Returns JSON: {pages: [base64 PNG], pdf: base64 | null, text, main_no}
     """
     o = json.loads(options_json)
@@ -276,6 +299,7 @@ def analyze(csv_text, options_json):
         if main is None:
             raise ValueError(f"周 {kw['main_no']} が見つかりません")
     compare_no = None
+    tinfo = None
     cmp_desc = "同じ走行の2番目に速い周"
     if kind == "none":
         kw["no_compare"] = True
@@ -290,11 +314,13 @@ def analyze(csv_text, options_json):
         if tbest is None:
             raise ValueError("教師データから有効な周を取り出せませんでした")
         kw["teacher"] = {"df": tdf, "lap": tbest, "label": t.get("label", "")}
+        tinfo = {"df": tdf, "vehicle": t.get("vehicle") or vehicle, "rider": t.get("rider")}
         cmp_desc = f"教師データ {t.get('label', '')} のベスト {fmt_time(tbest['time'])}"
     title = o.get("title") or REPORT_TITLE.get(lang, REPORT_TITLE["en"])
     fmt = o.get("image_format", "png")
     if fmt not in ("png", "svg"):
         raise ValueError(f"image_format: {fmt}")
+    kw["vehicles"] = (vehicle.get("name"), tinfo["vehicle"].get("name") if tinfo else None)
     pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, **kw)
     pdf_b64 = None
     if o.get("pdf"):
@@ -304,11 +330,12 @@ def analyze(csv_text, options_json):
             pdf_b64 = base64.b64encode(p.read_bytes()).decode()
     ref = cmp = None
     if main is not None:
-        _, ref, _, cmp, _ = pick_channels(TEXT[lang], df, laps, compare_no, origin, **kw)
+        _, ref, _, cmp, _ = pick_channels(TEXT[lang], df, laps, compare_no, origin,
+                                          **{k: v for k, v in kw.items() if k != "vehicles"})
     return json.dumps({
         "pages": [base64.b64encode(b).decode() for b in pages],
         "image_format": fmt,
         "pdf": pdf_b64,
-        "text": summary_text(df, laps, vehicle, rider, main, cmp_desc, ref, cmp),
+        "text": summary_text(df, laps, vehicle, rider, main, cmp_desc, ref, cmp, tinfo),
         "main_no": main["no"] if main else None,
     })

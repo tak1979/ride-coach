@@ -94,7 +94,7 @@
 
   <section id="settingsBox" hidden>
     <h2>2. 解析の設定</h2>
-    <label for="vehicleSel">車種</label>
+    <label for="vehicleSel">車種（解析する走行）</label>
     <select id="vehicleSel"></select>
     <label for="riderSel">ライダー（κ を上書き）</label>
     <select id="riderSel"></select>
@@ -103,6 +103,11 @@
     <select id="mainSel"></select>
     <label for="cmpSel">比較先</label>
     <select id="cmpSel"></select>
+    <div id="teacherVehBox" hidden>
+      <label for="teacherVehicleSel">教師データの車種</label>
+      <select id="teacherVehicleSel"></select>
+      <div id="teacherKappaNote" class="dim"></div>
+    </div>
     <div class="row" style="margin-top:14px">
       <button id="runBtn" class="primary" disabled>解析する</button>
     </div>

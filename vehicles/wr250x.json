@@ -1,0 +1,19 @@
+{
+  "name": "WR250X (12/42)",
+  "rev_limit": 12500,
+  "shift_rpm": 11000,
+  "rpm_per_kmh": [243.9, 167.3, 121.6, 96.0, 82.0, 72.5],
+  "lean_kappa": 0.48,
+  "estimated": ["rev_limit", "shift_rpm", "usable_rpm_range", "lean_kappa", "rear_tire_circumference_m"],
+  "drivetrain": {
+    "primary_ratio": 3.12,
+    "gear_ratios": [2.643, 1.813, 1.318, 1.04, 0.889, 0.786],
+    "final_front_teeth": 12,
+    "final_rear_teeth": 42,
+    "final_teeth_is_estimate": false,
+    "rear_tire": "140/70-17",
+    "rear_tire_circumference_m": 1.972,
+    "usable_rpm_range": [9000, 11500]
+  },
+  "note": "rpm_per_kmh は 1〜6速の直立時の回転数÷車速 (rpm/(km/h))。一次 78/25・変速比 (サービスマニュアル、WR250R/X 共通)・前12T/後42T・140/70-17 の公称外周からの計算値。前は純正13Tから12Tに替えた車両の値 (純正13/42なら全段 約8%小さい)。rev_limit・shift_rpm・usable_rpm_range は最高出力の回転 (約10,000rpm) からの推定値で、実車では未確認。lean_kappa 0.48 は YZ250F と同じ仮の初期値。値と出典は vehicles/wr250x_sources.md。"
+}

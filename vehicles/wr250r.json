@@ -1,0 +1,20 @@
+{
+  "name": "WR250R",
+  "rev_limit": 12500,
+  "shift_rpm": 11000,
+  "rpm_per_kmh": [278.3, 190.9, 138.8, 109.5, 93.6, 82.8],
+  "lean_kappa": 0.48,
+  "estimated": ["rev_limit", "shift_rpm", "usable_rpm_range", "lean_kappa", "rpm_per_kmh", "final_ratio"],
+  "drivetrain": {
+    "primary_ratio": 3.12,
+    "gear_ratios": [2.643, 1.813, 1.318, 1.04, 0.889, 0.786],
+    "final_front_teeth": 13,
+    "final_rear_teeth": 43,
+    "final_teeth_is_estimate": true,
+    "final_ratio_fitted": 3.71,
+    "rear_tire": "120/80-18",
+    "rear_tire_circumference_m": 2.04,
+    "usable_rpm_range": [9000, 11500]
+  },
+  "note": "rpm_per_kmh は過去に解析した WR250R (サーキットの車載動画) に合わせた値: 一次 78/25・変速比 (サービスマニュアル、WR250R/X 共通)、二次減速比 3.71 (1周の距離に合わせて逆算)、外周 1.94m、係数 0.9442。2〜4速だけが動画で確かめた段。final_front/rear_teeth の 13/43 (3.308) は純正の諸元で、rpm_per_kmh の計算には使っていない (純正のままの車両なら全段 約20%小さい)。rev_limit・shift_rpm・usable_rpm_range は推定値 (動画の最高は約12,150rpm)。lean_kappa 0.48 は仮の初期値。値と出典は vehicles/wr250r_sources.md。"
+}
