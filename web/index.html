@@ -50,6 +50,7 @@
   ul.runs label.pick input { accent-color:var(--acc); }
   ul.runs label.pick.on { color:var(--acc); border-color:var(--acc); font-weight:700; }
   ul.runs label.teacher input { accent-color:var(--warn); }
+  ul.runs .badge { font-size:.75rem; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:2px 6px; white-space:nowrap; }
   ul.runs label.teacher.on { color:var(--warn); border-color:var(--warn); font-weight:700; }
   @media (max-width:420px) { ul.runs li { flex-wrap:wrap; } ul.runs li .name { flex-basis:100%; } ul.runs li .del { margin-left:auto; } }
   .pages { display:flex; flex-direction:column; gap:12px; }
@@ -89,7 +90,7 @@
     </div>
     <ul id="runList" class="runs"></ul>
     <div id="runWarn"></div>
-    <div class="dim">「解析する」にチェックした走行を解析します（行をタップしても同じ）。「教師データ」にチェックした走行が、比較のお手本になります。どちらも1本だけです。</div>
+    <div class="dim">「解析する」にチェックした走行を解析します（行をタップしても同じ）。「教師データ」にチェックした走行（組み込みの WRR-tomin・SMR-tomin も選べます）のベストラップと比べます。どちらも1本だけです。教師データにチェックがなければ、同じ走行の2番目に速い周と比べます。</div>
   </section>
 
   <section id="settingsBox" hidden>
@@ -101,8 +102,7 @@
     <div id="kappaNote" class="dim"></div>
     <label for="mainSel">どの周を見るか</label>
     <select id="mainSel"></select>
-    <label for="cmpSel">比較先</label>
-    <select id="cmpSel"></select>
+    <div id="cmpNote" class="dim" style="margin-top:10px"></div>
     <div id="teacherVehBox" hidden>
       <label for="teacherVehicleSel">教師データの車種</label>
       <select id="teacherVehicleSel"></select>

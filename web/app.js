@@ -121,8 +121,9 @@ async function backupStatus() {
 // ---------- runs ----------
 async function refreshRuns() {
   S.runs = (await allRuns()).sort((a, b) => a.addedAt - b.addedAt);
+  // the teacher is an uploaded run (its id) or a built-in teacher ("builtin:<id>")
   S.teacherId = await getMeta("teacherId");
-  if (S.teacherId && !S.runs.some((r) => r.id === S.teacherId)) S.teacherId = null;
+  if (S.teacherId && !S.runs.some((r) => r.id === S.teacherId) && !builtinTeacher()) S.teacherId = null;
   const ul = $("runList");
   ul.innerHTML = "";
   for (const r of S.runs) {
@@ -157,6 +158,22 @@ async function refreshRuns() {
     li.onclick = () => selectRun(r.id);
     ul.appendChild(li);
   }
+  // built-in teacher laps (teachers/): always listed, only as a teacher (they are one lap, not a ride to analyse)
+  for (const b of S.teachers) {
+    const id = `builtin:${b.id}`;
+    const veh = S.vehicles.find((x) => x.id === b.vehicle);
+    const li = document.createElement("li");
+    li.className = "builtin";
+    li.innerHTML = '<span class="name"></span><span class="badge">組み込み</span>'
+      + '<label class="tick teacher"><input type="checkbox"><span>教師データ</span></label>';
+    li.querySelector(".name").textContent = `${b.name}（${veh ? veh.name : b.vehicle}）`;
+    const tl = li.querySelector(".teacher");
+    const tick = tl.querySelector("input");
+    tick.checked = S.teacherId === id;
+    tl.classList.toggle("on", tick.checked);
+    tick.onchange = async () => { await setTeacher(tick.checked ? id : null); };
+    ul.appendChild(li);
+  }
   await refreshRunListOnly();
   $("settingsBox").hidden = !S.selId;
   await backupStatus();
@@ -166,7 +183,7 @@ async function setTeacher(id) {
   await touch();
   await refreshRuns();
   if (S.selId) {
-    renderCompareOptions();
+    renderCompareNote();
     renderTeacherVehicle();
     await updateTeacherKappaNote();
   }
@@ -211,14 +228,14 @@ async function selectRun(id) {
     $("runMsg").textContent = "解析エンジンの準備が終わるまでお待ちください…";
   }
   renderLapOptions();
-  renderCompareOptions();
+  renderCompareNote();
   renderTeacherVehicle();
   $("runBtn").disabled = !S.ready || !S.info;
   await updateKappaNote();
   await updateTeacherKappaNote();
 }
 async function refreshRunListOnly() {
-  document.querySelectorAll("#runList li").forEach((li, i) => {
+  document.querySelectorAll("#runList li:not(.builtin)").forEach((li, i) => {
     const on = !!S.runs[i] && S.runs[i].id === S.selId;
     li.classList.toggle("sel", on);
     li.querySelector(".pick input").checked = on;
@@ -226,7 +243,7 @@ async function refreshRunListOnly() {
   });
   // the teacher is another run's best lap: it is not offered when the run being analysed is the teacher itself
   $("runWarn").innerHTML = S.selId && S.selId === S.teacherId
-    ? '<div class="banner warn">「解析する」と「教師データ」が同じ走行です。比較先に教師データは出ません（同じ走行の周どうしの比較になります）。教師データは別の走行にチェックしてください。</div>'
+    ? '<div class="banner warn">「解析する」と「教師データ」が同じ走行です。教師データとは比べず、同じ走行の2番目に速い周と比べます。教師データは別の走行にチェックしてください。</div>'
     : "";
 }
 async function unselectRun() {
@@ -263,34 +280,32 @@ function renderLapOptions() {
   for (const l of laps) items.push(lapItem(String(l.no), `周 ${l.no}　${l.text}`, l));
   fillSelect($("mainSel"), items, run.settings.mainNo ?? "");
 }
-function renderCompareOptions() {
-  const run = cur();
-  if (!run) return;
-  const laps = S.info ? S.info.laps : [];
-  const items = [["auto", "同じ走行の2番目に速い周"]];
-  for (const l of laps) items.push(lapItem(`lap:${l.no}`, `同じ走行の 周 ${l.no}　${l.text}`, l));
-  const t = S.runs.find((r) => r.id === S.teacherId);
-  if (t && t.id !== run.id) items.push(["teacher", `教師データ：${t.name}（そのベストラップ）`]);
-  for (const b of S.teachers) {
-    const bv = S.vehicles.find((x) => x.id === b.vehicle);
-    items.push([`builtin:${b.id}`, `組み込みの教師：${b.name}（${bv ? bv.name : b.vehicle}）`]);
-  }
-  items.push(["none", "比較しない"]);
-  const c = run.settings.compare;
-  fillSelect($("cmpSel"), items, c ? (c.kind === "lap" ? `lap:${c.no}` : c.kind === "builtin" ? `builtin:${c.id}` : c.kind) : "auto");
+// what the analysed run is compared with: the ticked teacher's best lap (an uploaded run other than the one
+// analysed, or a built-in teacher), else the same run's second fastest lap
+function compareTarget() {
+  const b = builtinTeacher();
+  if (b) return { kind: "builtin", b };
+  const t = teacherRun();
+  if (t && t.id !== S.selId) return { kind: "teacher", t };
+  return { kind: "auto" };
+}
+function renderCompareNote() {
+  const c = compareTarget();
+  $("cmpNote").textContent = c.kind === "builtin" ? `教師データ ${c.b.name} と比べます`
+    : c.kind === "teacher" ? `教師データ ${c.t.name} のベストラップと比べます`
+    : teacherRun() ? "同じ走行の2番目に速い周と比べます（教師データが解析する走行と同じため）"
+    : "同じ走行の2番目に速い周と比べます（教師データにチェックを入れると、その走行のベストラップと比べます）";
 }
 // the teacher's vehicle is kept on the teacher run itself (its settings.vehicle), so it follows that run
 // to every analysis it is compared with, and is the same choice as when that run is analysed on its own
-const teacherRun = () => S.runs.find((r) => r.id === S.teacherId);
+const teacherRun = () => S.runs.find((r) => r.id === S.teacherId);  // an uploaded teacher run, or undefined
 // a built-in teacher (teachers/) comes with its own vehicle, which cannot be changed
-const builtinTeacher = () => {
-  const cv = $("cmpSel").value;
-  return cv.startsWith("builtin:") ? S.teachers.find((b) => b.id === cv.slice(8)) || null : null;
-};
+const builtinTeacher = () => typeof S.teacherId === "string" && S.teacherId.startsWith("builtin:")
+  ? S.teachers.find((b) => b.id === S.teacherId.slice(8)) || null : null;
 function renderTeacherVehicle() {
   const t = teacherRun();
   const b = builtinTeacher();
-  const on = S.vehicles.length > 0 && (b || ($("cmpSel").value === "teacher" && !!t));
+  const on = S.vehicles.length > 0 && (b || (!!t && t.id !== S.selId));
   $("teacherVehBox").hidden = !on;
   if (!on) return;
   fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), b ? b.vehicle : t.settings.vehicle || $("vehicleSel").value);
@@ -322,7 +337,7 @@ async function updateTeacherKappaNote() {
 }
 async function saveTeacherVehicle() {
   const t = teacherRun();
-  if (!t || $("teacherVehBox").hidden || $("cmpSel").value !== "teacher") return;
+  if (!t || $("teacherVehBox").hidden || t.id === S.selId) return;
   const veh = $("teacherVehicleSel").value;
   if (t.settings.vehicle !== veh) {
     t.settings = { ...t.settings, vehicle: veh };
@@ -341,13 +356,10 @@ async function updateKappaNote() {
 async function saveSettings() {
   const run = cur();
   if (!run) return;
-  const cv = $("cmpSel").value;
   run.settings = {
     vehicle: $("vehicleSel").value,
     rider: $("riderSel").value,
     mainNo: $("mainSel").value === "" ? null : Number($("mainSel").value),
-    compare: cv.startsWith("lap:") ? { kind: "lap", no: Number(cv.slice(4)) }
-      : cv.startsWith("builtin:") ? { kind: "builtin", id: cv.slice(8) } : { kind: cv },
   };
   await putRun(run);
   renderTeacherVehicle();
@@ -364,18 +376,16 @@ async function runAnalysis(withPdf) {
   if (!run || !S.ready) return;
   await saveSettings();
   const st = run.settings;
-  const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: st.mainNo, compare: st.compare, pdf: !!withPdf, image_format: "svg" };
-  if (st.compare.kind === "teacher") {
-    const t = S.runs.find((r) => r.id === S.teacherId);
-    if (!t) { alert("教師データが選ばれていません"); return; }
+  const c = compareTarget();
+  const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: st.mainNo, compare: { kind: c.kind === "auto" ? "auto" : "teacher" }, pdf: !!withPdf, image_format: "svg" };
+  if (c.kind === "teacher") {
+    const t = c.t;
     const tv = t.settings.vehicle || st.vehicle;
     opts.teacher = { csv: t.csv, label: t.name.replace(/\.[^.]+$/, ""), vehicle: await vehicleData(tv), rider: await teacherRider(t, tv) };
-  } else if (st.compare.kind === "builtin") {
-    const b = S.teachers.find((x) => x.id === st.compare.id);
-    if (!b) { alert("組み込みの教師データが見つかりません"); return; }
+  } else if (c.kind === "builtin") {
+    const b = c.b;
     const res = await fetch(v(`teachers/${b.id}.csv`));
     if (!res.ok) { alert("組み込みの教師データを読めませんでした"); return; }
-    opts.compare = { kind: "teacher" };
     opts.teacher = { csv: await res.text(), label: b.name, vehicle: await vehicleData(b.vehicle), rider: null,
                      no_throttle: !!b.no_throttle, no_lat_g: !!b.no_lat_g };
   }
@@ -504,7 +514,7 @@ async function boot() {
   $("fileInput").onchange = async (e) => { await handleFiles([...e.target.files]); e.target.value = ""; };
   $("sampleBtn").onclick = async () => { const t = await (await fetch(v("sample/sample_ride.csv"))).text(); await addRun("sample_ride.csv（架空ログ）", t); };
   $("vehicleSel").onchange = async () => { await renderRiders(""); await saveSettings(); };
-  for (const id of ["riderSel", "mainSel", "cmpSel"]) $(id).onchange = saveSettings;
+  for (const id of ["riderSel", "mainSel"]) $(id).onchange = saveSettings;
   $("teacherVehicleSel").onchange = async () => { await saveTeacherVehicle(); await updateTeacherKappaNote(); await touch(); await backupStatus(); };
   $("runBtn").onclick = () => runAnalysis(false);
   $("pdfBtn").onclick = () => runAnalysis(true);

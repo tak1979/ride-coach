@@ -53,3 +53,11 @@ def test_phones_keep_the_report_text_at_its_size():
     assert html_rule, "no html { ... } rule"
     for prop in ("-webkit-text-size-adjust", "text-size-adjust"):
         assert re.search(rf"(?<![\w-]){re.escape(prop)}\s*:\s*100%", html_rule.group(1)), prop
+
+
+def test_no_compare_field_and_built_in_teachers_in_the_list():
+    """The comparison follows the 教師データ tick (no separate field); the built-in teachers are rows of the list."""
+    web = ROOT.parent / "web"
+    html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
+    assert "cmpSel" not in html and "cmpSel" not in js and 'id="cmpNote"' in html
+    assert 'li.className = "builtin"' in js and "for (const b of S.teachers)" in js
