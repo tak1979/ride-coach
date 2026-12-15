@@ -183,6 +183,18 @@ class _OverlapSink:
                     if lb.overlaps(tb):
                         self.problems.append((self.pages, lab.get_text(), t.get_text()))
         self._texts_apart(fig, r)
+        self._legends_clear(fig, r)
+
+    def _legends_clear(self, fig, r):
+        """Every legend stays off the maps and graphs other than its own (they sit beside them)."""
+        legs = [(lg, None) for lg in fig.legends] + [(ax.get_legend(), ax) for ax in fig.axes if ax.get_legend()]
+        for lg, own in legs:
+            lb = lg.get_window_extent(r)
+            for ax in fig.axes:
+                if ax is own or (own is not None and ax.bbox.bounds == own.bbox.bounds):  # itself / its twin
+                    continue
+                if lb.overlaps(ax.get_window_extent(r)):
+                    self.problems.append((self.pages, "legend", lg.get_texts()[0].get_text()[:20], "on an axes"))
 
     def _texts_apart(self, fig, r, grow=0.3):
         """No two texts on the page touch (legend entries, callouts, table cells, notes ...), each widened by

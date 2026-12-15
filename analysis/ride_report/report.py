@@ -776,7 +776,8 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     _header(fig, no, T["cd_title"].format(n=r["n"]), take)
 
     # ---- left: the riding line around the corner
-    ax = fig.add_axes([0.20, 0.32, 0.32, 0.57])
+    # map on the left, the legend in a column between the map and the graphs, graphs on the right
+    ax = fig.add_axes([0.035, 0.32, 0.33, 0.57])
     win = lambda s: (s >= s0 - back) & (s <= s0 + ahead)
     for o in others:
         os_ = o["s"] * (ref["s"][-1] / o["s"][-1])
@@ -810,7 +811,8 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     xl, yl = ax.get_xlim(), ax.get_ylim()
     sx, sy = xl[0] + (xl[1] - xl[0]) * 0.02, yl[0] + (yl[1] - yl[0]) * 0.02
     ax.plot([sx, sx + 20], [sy, sy], color=INK, lw=2)
-    ax.text(sx + 10, sy + (yl[1] - yl[0]) * 0.012, "20 m", ha="center", va="bottom", fontsize=8, color=INK)
+    ax.text(sx + 10, sy + (yl[1] - yl[0]) * 0.012, "20 m", ha="center", va="bottom", fontsize=8, color=INK, zorder=8,
+            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
     handles = [Line2D([0], [0], color=BEST_COLOR, lw=2.6)]
     labels = [ref_label]
     if cmp is not None:
@@ -830,13 +832,13 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     if op is not None:
         handles.append(Line2D([0], [0], color=RED, lw=0, marker=r"$\leftrightarrow$", ms=12))
         labels.append(T["op_leg"])
-    _spaced(fig.legend(handles, [_wrap(t) for t in labels], loc="upper left", bbox_to_anchor=(0.03, 0.89),
-                       fontsize=7.5, ncol=1, handlelength=1.6, labelspacing=0.55))
+    _spaced(fig.legend(handles, [_wrap(t, 22) for t in labels], loc="upper left", bbox_to_anchor=(0.385, 0.885),
+                       fontsize=7.5, ncol=1, handlelength=1.6, labelspacing=0.5, borderaxespad=0.0, frameon=False))
 
     # ---- right: by distance from the slowest point
     # lateral G and throttle share one panel (G = left axis, throttle shaded = right axis), so it shows at a
     # glance whether the throttle opens while the lateral G is still up
-    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.59, right=0.925, top=0.87, bottom=0.14,
+    gs = fig.add_gridspec(3, 1, height_ratios=[1, 1.6, 1], left=0.60, right=0.925, top=0.87, bottom=0.14,
                           hspace=0.12)
     axs = [fig.add_subplot(gs[0])]
     axs += [fig.add_subplot(gs[k], sharex=axs[0]) for k in (1, 2)]
@@ -903,7 +905,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         th.text(0.5, 0.5, "-", transform=th.transAxes, ha="center", va="center", color=MUTE)
     elif off is not None and off - s0 < -back:
         th.text(0.01, 0.55, T["cd_off_far"].format(d=s0 - off), transform=th.transAxes, fontsize=8, color=RED,
-                va="center")
+                va="center", zorder=8, bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="none", alpha=0.85))
     if op is not None:
         # throttle closed -> lateral G peak, drawn on the G graph (from the left edge when the close is off the view)
         tr = gg.get_xaxis_transform()
