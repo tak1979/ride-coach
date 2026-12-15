@@ -317,6 +317,47 @@ def test_axis_labels_clear_the_tick_numbers():
     assert sink.problems == [], sink.problems
 
 
+def test_lap_numbers_under_many_bars_stay_apart():
+    """28 and 60 valid laps (made up): the lap numbers under the bars do not touch, even 30 % wider on a phone,
+    in both languages; the best lap keeps its number."""
+    import matplotlib
+    import test_lap_distance as many
+    from ride_report import webapi
+    from ride_report.fonts import find_japanese_font
+    from ride_report.laps import best_lap
+    from ride_report.report import _build
+
+    font = find_japanese_font()
+    for n in (28, 60):
+        times = [46.0 + 0.37 * ((k * 7) % 11) / 10 for k in range(n)]
+        times[n // 2] = 45.5
+        df, laps, origin = webapi._load(many._csv(many.make_log(times, set())))
+        assert sum(l["valid"] for l in laps) == n
+        for lang in ["en"] + (["ja"] if font else []):
+            with matplotlib.rc_context({"font.family": font} if lang == "ja" else {}):
+                sink = _LapBarsSink()
+                _build(sink, df, laps, "t", lang, None, origin)
+            assert sink.problems == [], (n, lang, sink.problems)
+            assert str(best_lap(laps)["no"]) in sink.lap_labels, (n, sink.lap_labels)
+            assert len(sink.lap_labels) >= 6  # still a scale to read
+
+
+class _LapBarsSink(_OverlapSink):
+    """Only the lap-time page (5th): all its texts apart, and the lap numbers drawn under the bars."""
+
+    def savefig(self, fig):
+        self.pages += 1
+        if self.pages != 5:
+            return
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        self._texts_apart(fig, r)
+        bars = fig.axes[-1]
+        lo, hi = bars.get_xlim()
+        self.lap_labels = [t.get_text() for t, loc in _drawn_ticklabels(bars.xaxis)
+                           if t.get_visible() and t.get_text() and lo <= loc <= hi]
+
+
 def test_no_corners_no_callouts():
     ch = _lap([(0, 100), (1200, 100)])
     assert find_corners(ch) == []

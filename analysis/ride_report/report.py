@@ -665,6 +665,22 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
     plt.close(fig)
 
 
+def _lap_bar_labels(fig, ax, shown, best, room_pt=14.0):
+    """Indices of the bars that get their lap number (and gap) written: every one when the bars are wide enough,
+    else every n-th, so neighbouring numbers keep apart even drawn ~30 % larger on a phone. The best lap is
+    always labelled, and a regular label too close to it is dropped.
+
+    room_pt: width a label needs [pt] -- a 2-digit lap number at 8 pt, or an upright gap number at 7.5 pt, is
+    about 9 pt, +30 % on a phone, + a small gap."""
+    n = len(shown)
+    digits = len(str(max(l["no"] for l in shown)))
+    need = max(room_pt, digits * 0.6 * 8 * 1.3 + 4)
+    per = ax.get_position().width * fig.get_figwidth() * 72 / n
+    step = max(1, int(np.ceil(need / per)))
+    ib = next(k for k, l in enumerate(shown) if l["no"] == best["no"])
+    return {ib} | {k for k in range(0, n, step) if abs(k - ib) >= step}
+
+
 def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     fig = plt.figure(figsize=A4_LANDSCAPE)
     _header(fig, no, T["gg_title"],
@@ -699,8 +715,9 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         x = range(len(shown))
         colors = [REF_COLOR if l["no"] == best["no"] else REF_BAR for l in shown]
         b.bar(x, times, color=colors, width=0.7)
+        labelled = _lap_bar_labels(fig, b, shown, best)
         b.set_xticks(list(x))
-        b.set_xticklabels([l["no"] for l in shown], fontsize=8)
+        b.set_xticklabels([l["no"] if k in labelled else "" for k, l in enumerate(shown)], fontsize=8)
         lo, hi = min(times), max(times)
         span = max(hi - lo, 0.5)
         # more than a few bars: the numbers (0.001 s) stand on end so neighbours do not run into each other,
@@ -714,7 +731,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
                 txt = f"{T['best_mark']} {fmt_time(l['time'])}" if side else f"{T['best_mark']}\n{fmt_time(l['time'])}"
                 b.text(k, l["time"] + pad, txt, ha="center", va="bottom", fontsize=8 if side else 8.5, color=REF_DARK,
                        weight="bold", rotation=90 if side else 0)
-            elif len(shown) <= 30:
+            elif k in labelled:
                 b.text(k, l["time"] + pad, T["gap_lbl"].format(d=l["time"] - best["time"]), ha="center",
                        va="bottom", fontsize=7.5, color=INK, rotation=90 if side else 0)
         b.set_xlabel(T["lap"])
