@@ -40,9 +40,13 @@
   ul.runs li.sel { border-color:var(--acc); background:#1d3145; }
   ul.runs li .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   ul.runs button { min-height:40px; padding:6px 10px; }
-  ul.runs label.teacher { display:flex; align-items:center; gap:6px; margin:0; min-height:40px; padding:0 8px; border:1px solid var(--line); border-radius:8px; font-size:.85rem; color:var(--dim); white-space:nowrap; cursor:pointer; }
-  ul.runs label.teacher input { width:20px; height:20px; margin:0; accent-color:var(--warn); }
+  ul.runs label.tick { display:flex; align-items:center; gap:6px; margin:0; min-height:40px; padding:0 8px; border:1px solid var(--line); border-radius:8px; font-size:.85rem; color:var(--dim); white-space:nowrap; cursor:pointer; }
+  ul.runs label.tick input { width:20px; height:20px; margin:0; }
+  ul.runs label.pick input { accent-color:var(--acc); }
+  ul.runs label.pick.on { color:var(--acc); border-color:var(--acc); font-weight:700; }
+  ul.runs label.teacher input { accent-color:var(--warn); }
   ul.runs label.teacher.on { color:var(--warn); border-color:var(--warn); font-weight:700; }
+  @media (max-width:420px) { ul.runs li { flex-wrap:wrap; } ul.runs li .name { flex-basis:100%; } ul.runs li .del { margin-left:auto; } }
   .pages { display:flex; flex-direction:column; gap:12px; }
   .pages .page { border-radius:6px; background:#fff; overflow:hidden; }
   .pages .page svg, .pages .page img { width:100%; height:auto; display:block; }
@@ -79,7 +83,8 @@
       <button id="sampleBtn">サンプル（架空ログ）を追加</button>
     </div>
     <ul id="runList" class="runs"></ul>
-    <div class="dim">「教師データ」にチェックした走行が、比較のお手本になります（1本だけ）。</div>
+    <div id="runWarn"></div>
+    <div class="dim">「解析する」にチェックした走行を解析します（行をタップしても同じ）。「教師データ」にチェックした走行が、比較のお手本になります。どちらも1本だけです。</div>
   </section>
 
   <section id="settingsBox" hidden>

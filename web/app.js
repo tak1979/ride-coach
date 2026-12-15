@@ -128,9 +128,16 @@ async function refreshRuns() {
   for (const r of S.runs) {
     const li = document.createElement("li");
     if (r.id === S.selId) li.className = "sel";
-    li.innerHTML = '<span class="name"></span><label class="teacher"><input type="checkbox"><span>教師データ</span></label>'
+    li.innerHTML = '<span class="name"></span>'
+      + '<label class="tick pick"><input type="checkbox"><span>解析する</span></label>'
+      + '<label class="tick teacher"><input type="checkbox"><span>教師データ</span></label>'
       + '<button class="del danger">削除</button>';
     li.querySelector(".name").textContent = r.name;
+    // one run to analyse: ticking it is the same as tapping the row; unticking leaves no run chosen
+    const pl = li.querySelector(".pick");
+    const pick = pl.querySelector("input");
+    pl.onclick = (e) => e.stopPropagation();
+    pick.onchange = async () => { if (pick.checked) await selectRun(r.id); else await unselectRun(); };
     // one teacher run at most: ticking one unticks the others (refreshRuns redraws the list)
     const tl = li.querySelector(".teacher");
     const tick = tl.querySelector("input");
@@ -150,6 +157,7 @@ async function refreshRuns() {
     li.onclick = () => selectRun(r.id);
     ul.appendChild(li);
   }
+  await refreshRunListOnly();
   $("settingsBox").hidden = !S.selId;
   await backupStatus();
 }
@@ -204,7 +212,23 @@ async function selectRun(id) {
   await updateKappaNote();
 }
 async function refreshRunListOnly() {
-  document.querySelectorAll("#runList li").forEach((li, i) => li.classList.toggle("sel", S.runs[i] && S.runs[i].id === S.selId));
+  document.querySelectorAll("#runList li").forEach((li, i) => {
+    const on = !!S.runs[i] && S.runs[i].id === S.selId;
+    li.classList.toggle("sel", on);
+    li.querySelector(".pick input").checked = on;
+    li.querySelector(".pick").classList.toggle("on", on);
+  });
+  // the teacher is another run's best lap: it is not offered when the run being analysed is the teacher itself
+  $("runWarn").innerHTML = S.selId && S.selId === S.teacherId
+    ? '<div class="banner warn">「解析する」と「教師データ」が同じ走行です。比較先に教師データは出ません（同じ走行の周どうしの比較になります）。教師データは別の走行にチェックしてください。</div>'
+    : "";
+}
+async function unselectRun() {
+  S.selId = null;
+  $("settingsBox").hidden = true;
+  $("resultBox").hidden = true;
+  $("textBox").hidden = true;
+  await refreshRunListOnly();
 }
 function fillSelect(sel, items, value) {
   sel.innerHTML = "";
