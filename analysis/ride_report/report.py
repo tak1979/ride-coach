@@ -72,14 +72,14 @@ TEXT = {
         "speed_title": "速度の比較（距離ごと）", "dist": "スタートからの距離 [m]（比較周は全長を合わせて伸縮）",
         "delta": "タイム差 [秒]", "delta_leg": "（＋＝比較周が遅い）", "throttle": "スロットル開度 [%]",
         "off": "アクセルを閉じた位置（開度 {lvl:.0f}% 未満）",
-        "take_gap": "比較周との差 {d:+.2f} 秒", "take_nocmp": "比較する周がありません",
+        "take_gap": "比較周との差 {d:+.3f} 秒", "take_nocmp": "比較する周がありません",
         "speed_note": "タイム差は周の全長を 1 として同じ割合の地点で比べた値。GPS 速度は約 0.3 秒遅れます。"
                       "ブレーキ操作はデータにないため、減速の始まりは「アクセルを閉じた位置」で示します",
         "gg": "G-G ダイアグラム", "gg_title": "G-G ダイアグラムとラップタイム",
         "lat_axis": "横G [G]（＋左 / −右）", "long_axis": "前後G [G]（＋加速 / −減速＝エンブレ＋ブレーキ）",
         "laptimes": "ラップタイムの推移", "valid": "有効な周", "invalid": "遅い周（除外）", "sec": "ラップタイム [秒]",
         "best_mark": "ベスト", "hidden": "除外した {n} 周は表示していません（{nos}）",
-        "gap_lbl": "+{d:.2f}", "valid_gap": "有効な周\n（数字＝ベスト\nとの差 [秒]）", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
+        "gap_lbl": "+{d:.3f}", "valid_gap": "有効な周\n（数字＝ベスト\nとの差 [秒]）", "gg_take": "最大横G {lat:.2f} G ／ 最大減速G {dec:.2f} G",
         "nolaps": "周回を分けられませんでした。--gate でスタート/フィニッシュ地点を指定してください。ログ全体を1本として描きます。",
         "nolaps_title": "周回を分けられませんでした",
         "tg_title": "アクセル開度と横G（距離ごと）", "tg_take": "開け始めの横G＝ピークの {p:.0f}%（中央値）",
@@ -125,14 +125,14 @@ TEXT = {
         "speed_title": "Speed comparison by distance", "dist": "Distance from start [m] (compared lap scaled to the same length)",
         "delta": "Time gap [s]", "delta_leg": "(+ = compared lap slower)", "throttle": "Throttle [%]",
         "off": "Throttle closed (below {lvl:.0f}%)",
-        "take_gap": "Gap to compared lap {d:+.2f} s", "take_nocmp": "No lap to compare",
+        "take_gap": "Gap to compared lap {d:+.3f} s", "take_nocmp": "No lap to compare",
         "speed_note": "The gap compares points at the same fraction of the lap length. GPS speed lags by about 0.3 s. "
                       "Brake input is not logged, so the start of slowing is shown as the point where the throttle closes",
         "gg": "G-G diagram", "gg_title": "G-G diagram and lap times",
         "lat_axis": "Lateral G (+left / -right)", "long_axis": "Longitudinal G (+accel / -decel = engine brake + brakes)",
         "laptimes": "Lap times", "valid": "Valid", "invalid": "Slow (excluded)", "sec": "Lap time [s]",
         "best_mark": "Best", "hidden": "{n} excluded lap(s) not shown ({nos})",
-        "gap_lbl": "+{d:.2f}", "valid_gap": "Valid laps\n(number = gap\nto best [s])", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
+        "gap_lbl": "+{d:.3f}", "valid_gap": "Valid laps\n(number = gap\nto best [s])", "gg_take": "Max lateral {lat:.2f} G / max decel {dec:.2f} G",
         "nolaps": "Could not split into laps. Give the start/finish point with --gate. The whole log is drawn as one run.",
         "nolaps_title": "Could not split into laps",
         "tg_title": "Throttle and lateral G by distance", "tg_take": "Lateral G at throttle-open = {p:.0f}% of peak (median)",
@@ -185,10 +185,18 @@ def lap_channels(df, i0, i1, origin):
 
 
 def time_delta(ref, cmp, n=1000):
-    """Time gap of `cmp` against `ref` at the same fraction of the lap distance."""
+    """Time gap of `cmp` against `ref` at the same fraction of the lap distance.
+
+    Each lap's row times are stretched a little so the lap ends at its lap time (the logger's own, 1 ms,
+    when it has one): the gap at the finish then equals the gap in lap time."""
     f = np.linspace(0, 1, n)
-    t_ref = np.interp(f, ref["s"] / ref["s"][-1], ref["t"])
-    t_cmp = np.interp(f, cmp["s"] / cmp["s"][-1], cmp["t"])
+
+    def times(ch):
+        t = ch["t"]
+        k = ch["lap_time"] / t[-1] if ch.get("lap_time") and t[-1] > 0 else 1.0
+        return np.interp(f, ch["s"] / ch["s"][-1], t * k)
+
+    t_ref, t_cmp = times(ref), times(cmp)
     return f * ref["s"][-1], t_cmp - t_ref
 
 
@@ -530,7 +538,8 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
     ratios = [3] + [1.4] * (n - 1)
     take = None
     if cmp is not None:
-        take = T["take_gap"].format(d=cmp["t"][-1] - ref["t"][-1])
+        lt = lambda ch: ch.get("lap_time", ch["t"][-1])
+        take = T["take_gap"].format(d=lt(cmp) - lt(ref))
     fig = plt.figure(figsize=A4_LANDSCAPE)
     _header(fig, no, T["speed_title"], take or T["take_nocmp"])
     # right edge leaves a column for the legends beside the graphs
@@ -624,14 +633,20 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
         b.set_xticklabels([l["no"] for l in shown], fontsize=8)
         lo, hi = min(times), max(times)
         span = max(hi - lo, 0.5)
-        b.set_ylim(lo - span * 0.6, hi + span * 0.35)
+        # more than a few bars: the numbers (0.001 s) stand on end so neighbours do not run into each other,
+        # and the tallest bar keeps room above it for its number
+        side = len(shown) > 6
+        ymin = lo - span * 0.6
+        b.set_ylim(ymin, ymin + (hi - ymin) / 0.78 if side else hi + span * 0.35)
+        pad = (b.get_ylim()[1] - ymin) * 0.012
         for k, l in enumerate(shown):
             if l["no"] == best["no"]:
-                b.text(k, l["time"] + span * 0.04, f"{T['best_mark']}\n{fmt_time(l['time'])}", ha="center",
-                       va="bottom", fontsize=8.5, color=RED, weight="bold")
+                txt = f"{T['best_mark']} {fmt_time(l['time'])}" if side else f"{T['best_mark']}\n{fmt_time(l['time'])}"
+                b.text(k, l["time"] + pad, txt, ha="center", va="bottom", fontsize=8 if side else 8.5, color=RED,
+                       weight="bold", rotation=90 if side else 0)
             elif len(shown) <= 30:
-                b.text(k, l["time"] + span * 0.03, T["gap_lbl"].format(d=l["time"] - best["time"]), ha="center",
-                       va="bottom", fontsize=7.5, color=INK, rotation=90 if len(shown) > 15 else 0)
+                b.text(k, l["time"] + pad, T["gap_lbl"].format(d=l["time"] - best["time"]), ha="center",
+                       va="bottom", fontsize=7.5, color=INK, rotation=90 if side else 0)
         b.set_xlabel(T["lap"])
         b.set_ylabel(T["sec"], labelpad=14)  # lap-time ticks (e.g. 36.25) are the widest numbers in the report
         b.set_title(T["laptimes"], loc="left", weight="bold")
@@ -976,16 +991,19 @@ def pick_channels(T, df, laps, compare_no, origin, main_no=None, teacher=None, n
             raise ValueError(f"main lap {main_no}: no such lap (laps: {', '.join(str(l['no']) for l in laps)})")
     o = origin if origin is not None else (df.lat.values[main["i0"]], df.lon.values[main["i0"]])
     ref = lap_channels(df, main["i0"], main["i1"], o)
+    ref["lap_time"] = main["time"]  # the logger's lap time when it has one (1 ms), else the row times
     ref_label = f"{T['lap']} {main['no']} ({fmt_time(main['time'])})"
     cmp = cmp_label = None
     if teacher is not None:
         tl = teacher["lap"]
         cmp = lap_channels(teacher["df"], tl["i0"], tl["i1"], o)
+        cmp["lap_time"] = tl["time"]
         cmp_label = f"{T['teacher']} {teacher['label']} ({fmt_time(tl['time'])})"
     elif not no_compare:
         cmp_lap = compare_lap(laps, main, compare_no)
         if cmp_lap is not None:
             cmp = lap_channels(df, cmp_lap["i0"], cmp_lap["i1"], o)
+            cmp["lap_time"] = cmp_lap["time"]
             cmp_label = f"{T['lap']} {cmp_lap['no']} ({fmt_time(cmp_lap['time'])})"
             cmp["src"] = (df, cmp_lap["i0"], cmp_lap["i1"], o)
     ref["src"] = (df, main["i0"], main["i1"], o)

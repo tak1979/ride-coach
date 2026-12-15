@@ -7,6 +7,8 @@ Common columns after loading:
     rpm        engine speed (optional)
     throttle   throttle opening [%] (optional)
     lap        lap number from the logger (optional)
+    laptime_ms lap time the logger measured [ms] (optional; Drogger writes the time of lap N on the
+               rows of lap N+1, see laps.laps_by_column)
 """
 from pathlib import Path
 
@@ -24,7 +26,7 @@ PRESETS = {
     # Drogger-style lap timer export (dlogLap.dat.csv). RunTime is in seconds.
     "drogger": {
         "RunTime": "t", "Latitude": "lat", "Longitude": "lon",
-        "Speed": "speed", "Rpm": "rpm", "ThrottolePos": "throttle", "Lap": "lap",
+        "Speed": "speed", "Rpm": "rpm", "ThrottolePos": "throttle", "Lap": "lap", "LapTime": "laptime_ms",
     },
 }
 
@@ -61,7 +63,7 @@ def load_log(path, preset="auto"):
         raise ValueError(f"{path.name}: required columns not found: {', '.join(missing)} (preset={preset})")
 
     df = raw[list(mapping)].rename(columns=mapping)
-    for c in ("lat", "lon", *(c for c in ("speed", "rpm", "throttle") if c in df)):
+    for c in ("lat", "lon", *(c for c in ("speed", "rpm", "throttle", "laptime_ms") if c in df)):
         df[c] = pd.to_numeric(df[c], errors="coerce")
     df = df.dropna(subset=["lat", "lon"])
     df = df[~((df.lat == 0) & (df.lon == 0))]  # (0, 0) = no GPS fix yet on many loggers
@@ -72,6 +74,8 @@ def load_log(path, preset="auto"):
     df = df.dropna(subset=["t"]).sort_values("t", kind="stable")
     # Some loggers write rows faster than the GPS updates. Keep only rows where the position changed.
     moved = df[["lat", "lon"]].diff().abs().sum(axis=1) > 0
+    if "lap" in df:  # keep the first row of each lap: the lap starts there, not at the next new position
+        moved |= df["lap"].ne(df["lap"].shift())
     if len(moved):
         moved.iloc[0] = True
     df = df[moved].reset_index(drop=True)

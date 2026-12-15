@@ -211,8 +211,8 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None):
     out.append(f"ベストラップ: {fmt_time(best['time'])} (周 {best['no']})" if best else "ベストラップ: -")
     if len(valid) >= 3:
         vt = np.array([l["time"] for l in valid])
-        out.append(f"有効な周のばらつき: 中央値 {fmt_time(float(np.median(vt)))}（ベスト +{np.median(vt) - best['time']:.2f}秒）"
-                   f"、標準偏差 {vt.std(ddof=1):.2f}秒、ベスト+0.5秒以内 {int((vt <= best['time'] + 0.5).sum())}/{len(vt)} 周")
+        out.append(f"有効な周のばらつき: 中央値 {fmt_time(float(np.median(vt)))}（ベスト +{np.median(vt) - best['time']:.3f}秒）"
+                   f"、標準偏差 {vt.std(ddof=1):.3f}秒、ベスト+0.5秒以内 {int((vt <= best['time'] + 0.5).sum())}/{len(vt)} 周")
     if main is not None:
         out.append(f"解析した周: 周 {main['no']} ({fmt_time(main['time'])})")
     out.append(f"比較先: {cmp_desc}")

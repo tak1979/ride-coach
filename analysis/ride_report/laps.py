@@ -103,13 +103,25 @@ def laps_by_gate(df, gate, radius=15.0, min_lap_s=20.0, slow_factor=1.15):
 
 
 def laps_by_column(df, slow_factor=1.15):
+    """Laps from the logger's lap numbers.
+
+    The lap time is the logger's own (column laptime_ms, 1 ms): Drogger writes the time of lap N on the
+    rows of lap N+1, so it is read from the first row of the next lap. Without it (or 0) the time is the
+    difference of the row times (as accurate as the row spacing)."""
     if "lap" not in df:
         return []
     lap = df["lap"].values
     starts = [0] + [int(i) for i in np.flatnonzero(np.diff(lap) != 0) + 1]
     laps = _make_laps(df, starts)
+    lt = df["laptime_ms"].values if "laptime_ms" in df else None
     for l in laps:  # keep the logger's own lap numbers
         l["no"] = int(lap[l["i0"]])
+        # trust it only when it agrees with the rows (a logger that writes it on another row would not)
+        if lt is not None and np.isfinite(lt[l["i1"]]) and lt[l["i1"]] > 0                 and abs(lt[l["i1"]] / 1000.0 - l["time"]) < 1.0:
+            l["time"] = float(lt[l["i1"]]) / 1000.0
+            l["time_src"] = "logger"
+        else:
+            l["time_src"] = "rows"
     return _mark_valid(laps, slow_factor, df)
 
 

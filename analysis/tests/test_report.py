@@ -242,6 +242,13 @@ def test_axis_labels_clear_the_tick_numbers():
         sink = _OverlapSink()
         _build(sink, df, laps, "t", "ja" if font else "en", None, origin, teacher=t)
     assert sink.problems == [], sink.problems
+    # many laps (15 valid of 18) in the lap-time bars, numbers to 0.001 s
+    import test_lap_distance as many
+    df, laps, origin = webapi._load(many._csv(many.make_log([t + 0.123 for t in many.RIDER], many.RIDER_CUT)))
+    with matplotlib.rc_context({"font.family": font} if font else {}):
+        sink = _OverlapSink()
+        _build(sink, df, laps, "t", "ja" if font else "en", None, origin)
+    assert sink.problems == [], sink.problems
 
 
 def test_no_corners_no_callouts():
