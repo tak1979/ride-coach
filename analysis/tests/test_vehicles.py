@@ -46,3 +46,9 @@ def test_estimates_are_marked():
     for stem in ("wr250x", "wr250r", "ktm690smcr"):
         v = load_json(VEH_DIR / f"{stem}.json")
         assert {"rev_limit", "shift_rpm", "usable_rpm_range", "lean_kappa"} <= set(v["estimated"]), stem
+
+
+def test_only_yz250f_and_wr250x_for_the_analysed_run():
+    """WR250R and 690 SMC R are the built-in teachers' bikes: teacher-only, not offered for the analysed run."""
+    own = {p.stem for p in FILES if not load_json(p).get("teacher_only")}
+    assert own == {"yz250f_2020", "wr250x"}

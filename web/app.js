@@ -216,7 +216,12 @@ async function selectRun(id) {
   if (!run) return;
   if (!S.vehicles.length) return;
   const st = run.settings;
-  fillSelect($("vehicleSel"), S.vehicles.map((v) => [v.id, v.name]), st.vehicle || S.vehicles[0].id);
+  // only YZ250F and WR250X for the analysed run; a teacher-only vehicle (the built-in teachers' bikes) saved
+  // on an older run shows the default instead, and is replaced when the run is analysed or its settings change
+  const own = analysisVehicles();
+  fillSelect($("vehicleSel"), own.map((v) => [v.id, v.name]), st.vehicle || own[0].id);
+  const old = st.vehicle && !own.some((v) => v.id === st.vehicle) ? S.vehicles.find((v) => v.id === st.vehicle) : null;
+  $("vehNote").textContent = old ? `保存されていた車種 ${old.name} は解析する走行には選べないため、${own[0].name} にしています` : "";
   await renderRiders(st.rider || "");
   S.info = null;
   if (S.ready) {
@@ -255,6 +260,8 @@ async function unselectRun() {
   $("textBox").hidden = true;
   await refreshRunListOnly();
 }
+// vehicles for the analysed run (all of them stay available for a teacher)
+const analysisVehicles = () => S.vehicles.filter((v) => !v.teacher_only);
 function fillSelect(sel, items, value) {
   sel.innerHTML = "";
   // items: [value, text, disabled?]; a disabled item is shown but cannot be chosen (nor restored from settings)
@@ -502,7 +509,7 @@ async function boot() {
   await refreshRuns();
   await persistStatus();
   $("fileInput").onchange = async (e) => { await handleFiles([...e.target.files]); e.target.value = ""; };
-  $("vehicleSel").onchange = async () => { await renderRiders(""); await saveSettings(); };
+  $("vehicleSel").onchange = async () => { $("vehNote").textContent = ""; await renderRiders(""); await saveSettings(); };
   $("riderSel").onchange = saveSettings;
   $("teacherVehicleSel").onchange = async () => { await saveTeacherVehicle(); await updateTeacherKappaNote(); await touch(); await backupStatus(); };
   $("runBtn").onclick = () => runAnalysis(false);

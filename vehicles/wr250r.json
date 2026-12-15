@@ -1,5 +1,6 @@
 {
   "name": "WR250R",
+  "teacher_only": true,
   "rev_limit": 12500,
   "shift_rpm": 11000,
   "rpm_per_kmh": [278.3, 190.9, 138.8, 109.5, 93.6, 82.8],

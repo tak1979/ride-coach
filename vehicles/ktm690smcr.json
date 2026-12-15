@@ -1,5 +1,6 @@
 {
   "name": "KTM 690 SMC R",
+  "teacher_only": true,
   "rev_limit": 9000,
   "shift_rpm": 8000,
   "rpm_per_kmh": [135.7, 96.9, 73.8, 60.5, 51.7, 44.3],

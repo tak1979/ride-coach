@@ -24,6 +24,9 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     veh = json.loads((out / "vehicles" / "index.json").read_text(encoding="utf-8"))
     assert veh[0]["id"] == "yz250f_2020"  # the default for a new run
     assert {v["id"] for v in veh} >= {"yz250f_2020", "wr250x", "wr250r", "ktm690smcr"}
+    # the analysed run picks only YZ250F or WR250X; the built-in teachers' bikes are teacher-only
+    assert [v["id"] for v in veh if not v["teacher_only"]] == ["yz250f_2020", "wr250x"]
+    assert {v["id"] for v in veh if v["teacher_only"]} == {"wr250r", "ktm690smcr"}
     # built-in teachers: the list, each CSV it names, and a vehicle that exists
     tl = json.loads((out / "teachers" / "index.json").read_text(encoding="utf-8"))
     assert {t["name"] for t in tl} == {"WRR-tomin", "SMR-tomin"}
@@ -65,3 +68,11 @@ def test_no_compare_field_and_built_in_teachers_in_the_list():
     assert "sampleBtn" not in html and "sampleBtn" not in js and "sample/" not in js
     # no lap picker: the analysed lap is always the run's best lap
     assert "mainSel" not in html and "mainSel" not in js and "main_no: null" in js
+
+
+def test_analysed_run_vehicle_list_leaves_out_teacher_only_bikes():
+    js = (REPO / "web" / "app.js").read_text(encoding="utf-8")
+    assert 'const analysisVehicles = () => S.vehicles.filter((v) => !v.teacher_only);' in js
+    assert 'fillSelect($("vehicleSel"), own.map(' in js  # the analysed run's list
+    assert 'fillSelect($("teacherVehicleSel"), S.vehicles.map(' in js  # the teacher's list keeps every bike
+    assert 'id="vehNote"' in (REPO / "web" / "index.html").read_text(encoding="utf-8")

@@ -94,7 +94,8 @@ def build(out, font_cache=None):
         for p in sorted((ROOT / kind).glob("*.json"), key=lambda q: (q.stem != DEFAULT_VEHICLE, q.stem)):
             data = json.loads(p.read_text(encoding="utf-8"))
             shutil.copy(p, d / p.name)
-            items.append({"id": p.stem, "name": data.get("name", p.stem), "vehicle": data.get("vehicle")})
+            items.append({"id": p.stem, "name": data.get("name", p.stem), "vehicle": data.get("vehicle"),
+                          "teacher_only": bool(data.get("teacher_only"))})
         (d / "index.json").write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
 
     # built-in teacher laps: the list as written, and each CSV it names
