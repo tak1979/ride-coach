@@ -20,6 +20,9 @@ from matplotlib.patches import Rectangle  # noqa: E402
 
 from .geo import lateral_g, long_g, samples_for, smooth, to_xy  # noqa: E402
 from .laps import REASONS, best_lap, compare_lap, fmt_time, reason_text  # noqa: E402
+from . import textmetrics  # noqa: E402
+
+textmetrics.install()  # on iPhone FreeType measures text as nothing: measure from the font file there
 
 A4_LANDSCAPE = (11.69, 8.27)
 # the analysed lap is warm (orange), the compared lap (teacher or another lap of the same run) cool (blue).

@@ -35,6 +35,14 @@ def setup_fonts(paths_json):
     return name or ""
 
 
+def text_metrics_status():
+    """For the page's status line: does FreeType measure text on this device, and how often the report's
+    layout had to measure from the font file instead (see textmetrics)."""
+    from matplotlib.font_manager import FontProperties
+    from . import textmetrics
+    return json.dumps(textmetrics.status(FontProperties(size=10)))
+
+
 def _load(csv_text):
     """CSV text -> (DataFrame, laps, origin). Drogger exports get their known quirks cleaned first."""
     with tempfile.TemporaryDirectory() as d:

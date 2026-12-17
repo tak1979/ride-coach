@@ -82,13 +82,21 @@ async function initEngine() {
     S.ready = true;
     S.fontName = name;
     engineMsg(`準備できました（フォント: ${name || "なし"}）`, 100);
-    $("buildInfo").textContent = `版: ${BUILD}`;
+    showMetrics();
     $("engineBox").style.display = "none";
     if (S.selId) await selectRun(S.selId);
   } catch (e) {
     engineMsg("解析エンジンの読み込みに失敗しました: " + e.message + "（通信を確認して再読み込みしてください）", 0);
     $("engineBox").classList.add("banner", "err");
   }
+}
+// build stamp, and whether this device's FreeType measures text (on iPhone it does not: the report's layout
+// then measures from the font file). Shown so a phone's screenshot says which way its report was laid out.
+function showMetrics() {
+  let m = null;
+  try { m = JSON.parse(S.py.runPython("webapi.text_metrics_status()")); } catch (e) { /* older engine */ }
+  $("buildInfo").textContent = `版: ${BUILD}` + (!m ? "" : m.freetype_ok ? "・文字の計測: 通常"
+    : `・文字の計測: フォントファイルから（FreeType が 幅${m.w} 高さ${m.h} を返したため。${m.from_file}/${m.fallbacks} 回）`);
 }
 function py(fn, ...args) {
   args.forEach((a, i) => S.py.globals.set(`_a${i}`, a));
@@ -406,6 +414,7 @@ async function runAnalysis(withPdf) {
     S.last = res;
     showResult(res);
     $("runMsg").textContent = "できました";
+    showMetrics();
     if (withPdf && res.pdf) downloadBlob(b64ToBlob(res.pdf, "application/pdf"), `${run.name.replace(/\.[^.]+$/, "")}_report.pdf`);
   } catch (e) {
     $("runMsg").textContent = "解析に失敗しました: " + String(e.message).split("\n").filter(Boolean).slice(-1)[0];
