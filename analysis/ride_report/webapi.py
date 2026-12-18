@@ -66,6 +66,19 @@ def _load(csv_text):
     return df, laps_by_gate(df, origin), origin
 
 
+# a teacher lap farther than this from the analysed run is on another course: its riding line, distances and
+# corners have nothing to compare with (the map would also be stretched to hold both courses)
+SAME_COURSE_M = 1000.0
+
+
+def course_distance_m(a, b):
+    """Metres between the middles (median latitude / longitude) of two logs or laps."""
+    la1, lo1 = np.radians(float(np.median(a.lat))), np.radians(float(np.median(a.lon)))
+    la2, lo2 = np.radians(float(np.median(b.lat))), np.radians(float(np.median(b.lon)))
+    h = np.sin((la2 - la1) / 2) ** 2 + np.cos(la1) * np.cos(la2) * np.sin((lo2 - lo1) / 2) ** 2
+    return float(2 * 6371000.0 * np.arcsin(np.sqrt(h)))
+
+
 def inspect(csv_text):
     """Quick look at a log (fills the lap pickers): laps, best lap, which channels exist."""
     df, laps, _ = _load(csv_text)
@@ -332,6 +345,12 @@ def analyze(csv_text, options_json):
         tbest = best_lap(tlaps)
         if tbest is None:
             raise ValueError("教師データから有効な周を取り出せませんでした")
+        apart = course_distance_m(df, tdf.iloc[tbest["i0"]:tbest["i1"] + 1])
+        if apart > SAME_COURSE_M:
+            km = apart / 1000
+            raise ValueError(f"教師データ {t.get('label', '')} は別のコースの走行です（解析する走行から約 "
+                             f"{km:.{0 if km >= 10 else 1}f} km 離れています）。"
+                             "教師データを外すか、同じコースの教師を選んでください")
         kw["teacher"] = {"df": tdf, "lap": tbest, "label": t.get("label", "")}
         tinfo = {"df": tdf, "vehicle": t.get("vehicle") or vehicle, "rider": t.get("rider")}
         cmp_desc = f"教師データ {t.get('label', '')} のベスト {fmt_time(tbest['time'])}"

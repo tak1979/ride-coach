@@ -107,6 +107,30 @@ def test_teacher_comparison():
     assert len(r["pages"]) == 9 and "教師データ T" in r["text"]
 
 
+def moved(csv_text, dlat):
+    """The same made-up ride shifted north by `dlat` degrees (about 111 km per degree)."""
+    lines = csv_text.strip().splitlines()
+    cols = lines[0].split(",")
+    i = next(k for k, c in enumerate(cols) if c.strip().lower() in ("lat", "latitude"))
+    out = [lines[0]]
+    for row in lines[1:]:
+        f = row.split(",")
+        f[i] = f"{float(f[i]) + dlat:.7f}"
+        out.append(",".join(f))
+    return "\n".join(out) + "\n"
+
+
+def test_teacher_from_another_course_is_refused():
+    # a teacher 0.5 degrees away (about 55 km) would squeeze both courses into one map, each a dot
+    with pytest.raises(ValueError, match=r"別のコース.*約 56 km"):
+        run(compare={"kind": "teacher"}, teacher={"csv": moved(SAMPLE, 0.5), "label": "T"})
+    with pytest.raises(ValueError, match=r"約 2\.2 km"):
+        run(compare={"kind": "teacher"}, teacher={"csv": moved(SAMPLE, 0.02), "label": "T"})
+    # a few metres of GPS drift on the same course is still compared
+    r = run(compare={"kind": "teacher"}, teacher={"csv": moved(SAMPLE, 0.00005), "label": "T"})
+    assert "教師データ T" in r["text"]
+
+
 def drogger_csv():
     rows = ["RunTime,Latitude,Longitude,Speed,Rpm,ThrottolePos,Lap"]
     th = np.linspace(0, 2 * np.pi * 3, 600)

@@ -417,7 +417,7 @@ async function runAnalysis(withPdf) {
     showMetrics();
     if (withPdf && res.pdf) downloadBlob(b64ToBlob(res.pdf, "application/pdf"), `${run.name.replace(/\.[^.]+$/, "")}_report.pdf`);
   } catch (e) {
-    $("runMsg").textContent = "解析に失敗しました: " + String(e.message).split("\n").filter(Boolean).slice(-1)[0];
+    $("runMsg").textContent = "解析に失敗しました: " + String(e.message).split("\n").filter(Boolean).slice(-1)[0].replace(/^\w+Error: /, "");
   } finally {
     $("runBtn").disabled = false;
   }
