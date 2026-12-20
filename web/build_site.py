@@ -2,7 +2,7 @@
 
     python web/build_site.py [out_dir]        (default: _site)
 
-Copies web/ (the page), analysis/ride_report/*.py (run by Pyodide in the browser), vehicles/*.json,
+Copies web/ (the pages: analysis and video, and web/vendor/), analysis/ride_report/*.py (run by Pyodide in the browser), vehicles/*.json,
 riders/*.json and teachers/ (built-in teacher laps). Writes small index files the page reads:
 pyfiles.json, vehicles/index.json, riders/index.json.
 The Japanese font (M PLUS 1p, SIL OFL) is downloaded here, not stored in the repository.
@@ -18,7 +18,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FONT_BASE = "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/mplus1p/"
 FONTS = ["MPLUS1p-Regular.ttf", "MPLUS1p-Bold.ttf", "OFL.txt"]
-PAGE_FILES = ["index.html", "app.js", "sw.js", "manifest.webmanifest"]
+PAGE_FILES = ["index.html", "app.js", "sw.js", "manifest.webmanifest",
+              "video.html", "video.js", "videolib.js", "videodraw.js"]   # the video page and its modules
+VENDOR_FILES = ["mediabunny.min.mjs", "LICENSE-mediabunny.txt"]   # web/vendor/: pinned copies, see web/vendor/README.md
 
 
 DEFAULT_VEHICLE = "yz250f_2020"
@@ -75,6 +77,10 @@ def build(out, font_cache=None):
     for name in PAGE_FILES:
         text = (ROOT / "web" / name).read_text(encoding="utf-8")
         (out / name).write_text(text.replace("__BUILD__", build_id), encoding="utf-8")
+
+    (out / "vendor").mkdir()
+    for name in VENDOR_FILES:
+        shutil.copy(ROOT / "web" / "vendor" / name, out / "vendor" / name)
 
     make_icon(out / "icon-192.png", 192)
     make_icon(out / "icon-512.png", 512)

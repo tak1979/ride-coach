@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>オーバーレイ動画を作る</title>
+<meta name="theme-color" content="#101820">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  @font-face { font-family: "M PLUS 1p"; font-weight: 400; font-display: swap; src: url("fonts/MPLUS1p-Regular.ttf") format("truetype"); }
+  @font-face { font-family: "M PLUS 1p"; font-weight: 700; font-display: swap; src: url("fonts/MPLUS1p-Bold.ttf") format("truetype"); }
+  :root { --bg:#101820; --card:#1a2530; --line:#2c3a48; --text:#e8eef4; --dim:#93a4b5; --acc:#3b9ae1; --warn:#f0a030; --bad:#e85d5d; --ok:#4cc38a; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif; }
+  header { padding:14px 16px 6px; }
+  h1 { margin:0; font-size:1.25rem; }
+  h2 { margin:0 0 8px; font-size:1.05rem; }
+  main { padding:0 12px 60px; max-width:900px; margin:0 auto; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:12px 0; }
+  section[hidden] { display:none; }
+  .dim { color:var(--dim); font-size:.85rem; }
+  a { color:var(--acc); }
+  button, select, input[type=text], input[type=number] { font:inherit; color:var(--text); background:#223142; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  button { min-height:44px; cursor:pointer; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#06121c; font-weight:700; }
+  button:disabled { opacity:.5; cursor:default; }
+  select { width:100%; min-height:44px; }
+  input[type=text], input[type=number] { width:100%; min-height:44px; }
+  label { display:block; margin:10px 0 4px; font-size:.9rem; color:var(--dim); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width:560px) { .grid2 { grid-template-columns:1fr; } }
+  .banner { padding:10px 12px; border-radius:8px; margin:8px 0; font-size:.9rem; }
+  .banner.warn { background:#3a2c10; border:1px solid var(--warn); }
+  .banner.ok { background:#12301f; border:1px solid var(--ok); }
+  .banner.err { background:#3a1616; border:1px solid var(--bad); }
+  progress { width:100%; }
+  .stage { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:6px; overflow:hidden; }
+  .stage video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .stage canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .steps { margin:0; padding-left:1.2em; }
+  .big { font-size:1.05rem; }
+  details > summary { cursor:pointer; color:var(--dim); margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>オーバーレイ動画を作る</h1>
+  <div class="dim">動画もログも、この端末の中だけで処理します。外には送りません。 <a href="./">← 走行解析に戻る</a></div>
+</header>
+<main>
+  <div id="supportBanner"></div>
+
+  <section id="engineBox">
+    <div id="engineMsg" class="dim">準備しています（初回は数十秒かかります）…</div>
+    <progress id="engineBar" max="100" value="5"></progress>
+  </section>
+
+  <section>
+    <h2>1. 走行ログを選ぶ</h2>
+    <label for="runSel">この端末に保存した走行（走行解析のページで読み込んだもの）</label>
+    <select id="runSel"></select>
+    <label class="dim" style="margin-top:10px">まだなら、Drogger の CSV（*_dlogLap.dat.csv）をここで選ぶ
+      <input id="csvInput" type="file" accept=".csv,text/csv,text/plain" style="display:block;margin-top:6px;color:var(--text)">
+    </label>
+    <div class="grid2">
+      <div><label for="vehicleSel">車種（推定ギヤの計算に使います）</label><select id="vehicleSel"></select></div>
+      <div><label for="riderSel">ライダー設定</label><select id="riderSel"></select></div>
+    </div>
+    <div id="runMsg" class="dim" style="margin-top:8px"></div>
+  </section>
+
+  <section id="videoBox" hidden>
+    <h2>2. 動画を選ぶ</h2>
+    <div class="dim">Insta360 GO 3 の動画（MP4）。パソコンにコピーしたファイルを選びます。</div>
+    <input id="videoInput" type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" style="display:block;margin-top:8px;color:var(--text)">
+    <div id="videoMsg" class="dim" style="margin-top:8px"></div>
+  </section>
+
+  <section id="syncBox" hidden>
+    <h2>3. 時刻を合わせる</h2>
+    <div id="syncMsg" class="big"></div>
+    <progress id="syncBar" max="100" value="0" hidden></progress>
+    <div id="syncNote" class="dim"></div>
+    <div class="stage" id="stage">
+      <video id="pv" controls playsinline preload="auto"></video>
+      <canvas id="pc" width="1280" height="720"></canvas>
+    </div>
+    <div class="dim" style="margin-top:6px">再生して、エンジン音と回転計の針が合っているか確かめます。
+      <b>音より針が遅れていたら「先へ」、先に動いてしまうなら「戻す」</b>を押してください。</div>
+    <div class="row" style="margin-top:8px">
+      <button data-nudge="-0.5">戻す 0.5</button><button data-nudge="-0.1">戻す 0.1</button><button data-nudge="-0.05">戻す 0.05</button>
+      <button data-nudge="0.05">先へ 0.05</button><button data-nudge="0.1">先へ 0.1</button><button data-nudge="0.5">先へ 0.5</button>
+      <span id="offsetText" class="dim"></span>
+    </div>
+    <details>
+      <summary>うまく合わないとき</summary>
+      <label for="candSel">ほかの候補（確かさの順）</label>
+      <select id="candSel"></select>
+      <label for="audioStart">音の解析を始める位置（動画の何秒から。ピットで止まっている時間が長いときは、走り出した後の秒数にします）</label>
+      <input id="audioStart" type="number" min="0" step="1" value="0">
+      <div class="row" style="margin-top:8px"><button id="resyncBtn">この位置で合わせ直す</button></div>
+    </details>
+  </section>
+
+  <section id="outBox" hidden>
+    <h2>4. 書き出す</h2>
+    <label for="lapSel">どの部分を作りますか</label>
+    <select id="lapSel"></select>
+    <div class="grid2">
+      <div><label for="margin">周の前後に足す秒数</label><input id="margin" type="number" min="0" max="30" step="1" value="3"></div>
+      <div><label for="resSel">画質</label>
+        <select id="resSel"><option value="1080">フルHD 1920×1080（おすすめ・速い）</option><option value="1440">2560×1440（きれい・遅い）</option></select></div>
+    </div>
+    <div class="grid2">
+      <div><label for="dateText">画面に出す日付</label><input id="dateText" type="text"></div>
+      <div><label for="riderText">画面に出す名前</label><input id="riderText" type="text"></div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="exportBtn" class="primary">書き出す</button>
+      <button id="cancelBtn" hidden>やめる</button>
+    </div>
+    <progress id="expBar" max="100" value="0" hidden style="margin-top:10px"></progress>
+    <div id="expMsg" class="dim" style="margin-top:6px"></div>
+    <div id="result" hidden>
+      <div class="banner ok">できました。下のボタンで保存します。</div>
+      <div class="row"><a id="saveLink" class="big" download="overlay.mp4">▶ 動画を保存する</a><span id="saveInfo" class="dim"></span></div>
+      <video id="resultVideo" controls playsinline style="width:100%;margin-top:8px;border-radius:6px;background:#000"></video>
+    </div>
+  </section>
+  <div id="buildInfo" class="dim" style="text-align:center"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
+<script type="module" src="video.js?v=__BUILD__"></script>
+</body>
+</html>

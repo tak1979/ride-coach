@@ -17,7 +17,10 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
                  "teachers/wrr-tomin.csv", "ride_report/webapi.py", "vehicles/yz250f_2020.json", "riders/neil.json"):
         assert (out / name).exists(), name
     assert (out / "icon-192.png").read_bytes()[:4] == b"\x89PNG"
-    for name in ("index.html", "app.js", "sw.js"):  # build stamp filled in everywhere
+    for name in ("video.html", "video.js", "videolib.js", "videodraw.js", "vendor/mediabunny.min.mjs",
+                 "vendor/LICENSE-mediabunny.txt", "ride_report/video.py"):  # the video page
+        assert (out / name).exists(), name
+    for name in ("index.html", "app.js", "sw.js", "video.html", "video.js"):  # build stamp filled in everywhere
         assert "__BUILD__" not in (out / name).read_text(encoding="utf-8"), name
     files = json.loads((out / "pyfiles.json").read_text())
     assert "webapi.py" in files and all((out / "ride_report" / f).exists() for f in files)
@@ -41,7 +44,8 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
 def test_page_uses_no_other_hosts():
     """The only external address the page may use is the Pyodide CDN (no analytics, no upload)."""
     import re
-    text = (REPO / "web" / "index.html").read_text(encoding="utf-8") + (REPO / "web" / "app.js").read_text(encoding="utf-8")
+    text = "".join((REPO / "web" / n).read_text(encoding="utf-8")
+                   for n in ("index.html", "app.js", "video.html", "video.js", "videolib.js", "videodraw.js"))
     hosts = set(re.findall(r"https?://([a-z0-9.-]+)", text))
     assert hosts <= {"cdn.jsdelivr.net"}, hosts
 
@@ -89,3 +93,17 @@ def test_a_vehicle_id_saved_before_a_rename_is_still_found():
     key = [re.sub(r"[0-9]", "", i) for i in ids]
     assert len(set(key)) == len(key)  # no two files look alike without their digits
     assert re.sub(r"[0-9]", "", "ktm123smcr") in key  # the old KTM id (digits in the middle) still finds a file
+
+
+def test_video_page_modules_are_pinned_and_unmodified():
+    """The video page runs a vendored Mediabunny (MPL-2.0). The file is the npm release as published: its hash is
+    checked here so an edit or a silent swap shows up, and the page only imports it from its own folder."""
+    import hashlib
+    import re
+    d = REPO / "web" / "vendor"
+    readme = (d / "README.md").read_text(encoding="utf-8")
+    want = re.search(r"sha256:\s*`?([0-9a-f]{64})", readme).group(1)
+    assert hashlib.sha256((d / "mediabunny.min.mjs").read_bytes()).hexdigest() == want
+    js = (REPO / "web" / "video.js").read_text(encoding="utf-8")
+    assert 'from "./vendor/mediabunny.min.mjs?v=__BUILD__"' in js
+    assert "http://" not in js and "https://" not in js  # nothing is fetched from elsewhere

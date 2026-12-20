@@ -10,12 +10,14 @@ Common columns after loading:
     laptime_ms lap time the logger measured [ms] (optional; Drogger writes the time of lap N on the
                rows of lap N+1, see laps.laps_by_column)
 """
+import tempfile
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from .geo import path_distance
+from .laps import laps_by_column, laps_by_gate
 
 # column name in the CSV -> common column name
 PRESETS = {
@@ -81,6 +83,7 @@ def load_log(path, preset="auto"):
     df = df[moved].reset_index(drop=True)
     if len(df) < 10:
         raise ValueError(f"{path.name}: too few GPS points ({len(df)})")
+    df.attrs["t0"] = float(df["t"].iloc[0])  # the log's own clock at t = 0 (Drogger: RunTime), for the video page
     df["t"] -= df["t"].iloc[0]
 
     if "speed" not in df:
@@ -100,3 +103,26 @@ def dead_columns(raw):
         if v.notna().mean() > 0.9 and (v.fillna(0) == 0).all():
             out.append(c)
     return out
+
+
+def load_text(csv_text):
+    """CSV text -> (DataFrame, laps, origin). Drogger exports get their known quirks cleaned first."""
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "log.csv"
+        p.write_text(csv_text, encoding="utf-8")
+        df = load_log(p)
+    attrs = dict(df.attrs)
+    if df.attrs.get("preset") == "drogger":
+        if "lap" in df:
+            df = df[df["lap"] >= 0].reset_index(drop=True)  # Lap = -1 is the time before the first lap
+        if "throttle" in df:
+            df["throttle"] = df["throttle"].clip(0, 100)
+    for c in ("throttle", "rpm"):  # a channel that is 0 everywhere was not connected: treat it as missing
+        if c in df and (df[c].fillna(0) == 0).all():
+            df = df.drop(columns=c)
+    df.attrs.update(attrs)
+    if "lap" in df:
+        return df, laps_by_column(df), None
+    # No lap numbers: take the log's first point as the start/finish line.
+    origin = (float(df.lat.iloc[0]), float(df.lon.iloc[0]))
+    return df, laps_by_gate(df, origin), origin

@@ -31,3 +31,29 @@ python -m http.server -d _site 8000  # http://localhost:8000 を開く
 
 ## 公開の設定（一度だけ）
 リポジトリの Settings → Pages → Build and deployment → Source を **GitHub Actions** にする。
+
+# 動画ページ（video.html）— メーターを重ねた動画を作る
+
+Insta360 GO 3 などの動画に、Drogger のログから速度・回転数・アクセル開度・横 G・コース図・周タイムを重ねた MP4 を、**パソコンの Chrome / Edge の中だけで**作る。動画もログも外には送らない。
+
+| ファイル | 役割 |
+| --- | --- |
+| `video.html` / `video.js` | 画面と流れ（ログ選択 → 動画選択 → 時刻合わせ → 書き出し）。解析は Pyodide で `analysis/ride_report/video.py` を動かす |
+| `videolib.js` | エンジン音と回転数での時刻合わせ（`syncByEngineSound`）と、時刻から値を引く `Telemetry` |
+| `videodraw.js` | 画面の描画（`Overlay`）。レイアウトは作者の手元のオーバーレイ動画ツール（2082×1180）を 1920×1080 に合わせたもの |
+| `vendor/` | 動画の読み書きに使う Mediabunny 1.66.8（MPL-2.0、改変なし。版・SHA-256・更新手順は `vendor/README.md`） |
+| `tests/` | `videolib.test.mjs`（node）、`make_testdata.py` と `e2e_video.mjs`（実ブラウザの通し試験） |
+
+## よっちさんの手順
+1. GO 3 の動画をパソコンにコピーする（`DCIM/Camera01` の `.mp4`）。
+2. Chrome か Edge で ride-coach を開き、上の「動画にメーターを重ねたオーバーレイ動画を作る」を押す（初回は準備に数十秒）。
+3. 「① 走行ログ」で、保存済みの走行を選ぶか `…dlogLap.dat.csv` を選ぶ。車種を選ぶ。
+4. 「② 動画」で動画を選ぶ。エンジン音と回転数で時刻合わせが自動で始まる。
+5. 「③ 時刻合わせ」で、確かさの表示（高い／中／低い）を見る。再生して、メーターが音・走りに合っているか確かめる。ずれていたら「先へ／戻す」ボタンで直す。「低い」のときは音が入っている場所から合わせ直す。
+6. 「④ 書き出す」で周を選び（前後に足す秒数・画質も選べる）「書き出す」。終わったら「動画を保存する」。
+
+## 仕組みの要点
+- 時刻合わせは 作者の手元の時刻合わせツールと同じ方法（16 kHz・スペクトログラムを周波数方向に白色化・回転数の 1〜8 次成分の和で採点、粗く 0.1 秒刻み→細かく 0.02 秒刻み）。ログの時刻 = 動画の時刻 + offset。GPS から出す値は 0.3 秒先を読む。
+- 書き出しは Mediabunny の `Conversion`（WebCodecs で H.264、使えなければ VP9 / AV1）。音声は元のまま通す。
+- 通し試験: `python web/tests/make_testdata.py DATA` → `python web/build_site.py SITE` → `node web/tests/e2e_video.mjs SITE DATA`（Playwright と ffmpeg が要る。Pyodide の読み込みにネットワークが要る）。
+- できていないこと: コーナー番号（公式コース定義が無い）、教師との差の表示、Rpm 列が無いログでの時刻合わせ。

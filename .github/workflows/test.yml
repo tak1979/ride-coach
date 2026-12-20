@@ -35,3 +35,12 @@ jobs:
         run: |
           python tools/make_sample.py sample_ci.csv
           python -m ride_report sample_ci.csv --gate 0,0 --lang ja
+  video-js:
+    # the browser-side code of the video page (engine-sound sync, telemetry). No browser needed.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test web/tests/videolib.test.mjs

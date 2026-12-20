@@ -16,7 +16,7 @@ from .fonts import find_japanese_font
 from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate, reason_text
-from .loader import load_log
+from .loader import load_text
 from .report import (LEAN_G, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
                      render_pngs, sector_time_gaps, sector_top_speeds)
 
@@ -43,27 +43,7 @@ def text_metrics_status():
     return json.dumps(textmetrics.status(FontProperties(size=10)))
 
 
-def _load(csv_text):
-    """CSV text -> (DataFrame, laps, origin). Drogger exports get their known quirks cleaned first."""
-    with tempfile.TemporaryDirectory() as d:
-        p = Path(d) / "log.csv"
-        p.write_text(csv_text, encoding="utf-8")
-        df = load_log(p)
-    attrs = dict(df.attrs)
-    if df.attrs.get("preset") == "drogger":
-        if "lap" in df:
-            df = df[df["lap"] >= 0].reset_index(drop=True)  # Lap = -1 is the time before the first lap
-        if "throttle" in df:
-            df["throttle"] = df["throttle"].clip(0, 100)
-    for c in ("throttle", "rpm"):  # a channel that is 0 everywhere was not connected: treat it as missing
-        if c in df and (df[c].fillna(0) == 0).all():
-            df = df.drop(columns=c)
-    df.attrs.update(attrs)
-    if "lap" in df:
-        return df, laps_by_column(df), None
-    # No lap numbers: take the log's first point as the start/finish line.
-    origin = (float(df.lat.iloc[0]), float(df.lon.iloc[0]))
-    return df, laps_by_gate(df, origin), origin
+_load = load_text  # CSV text -> (DataFrame, laps, origin); lives in loader so the video page need not import matplotlib
 
 
 # a teacher lap farther than this from the analysed run is on another course: its riding line, distances and
