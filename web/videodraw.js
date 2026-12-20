@@ -240,10 +240,12 @@ export class Overlay {
       for (const c of this.tel.course.corners) {
         if (Math.abs(c.x - px) > 110 || Math.abs(c.y - py) > 110) continue;
         const [u, v] = tf(c.x, c.y);
-        const s = String(c.no), w = s.length > 1 ? 40 : 30;
+        const s = String(c.label), size = s.length > 3 ? 20 : 24;
+        ctx.font = `700 ${size}px ${FONT}`;
+        const w = Math.max(30, ctx.measureText(s).width + 14);
         ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(u - w / 2, v - 15, w, 30);
         ctx.strokeStyle = "#ffd24a"; ctx.lineWidth = 2; ctx.strokeRect(u - w / 2, v - 15, w, 30);
-        txt(ctx, s, u, v + 1, 24, "#ffd24a", "center", true);
+        txt(ctx, s, u, v + 1, size, "#ffd24a", "center", true);
       }
     }
     ctx.restore();

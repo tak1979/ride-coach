@@ -149,7 +149,7 @@ def video_data(csv_text, options_json):
     course = find_course(lat, lon)
     course_out = None if course is None else {
         "name": course["name"], "short": course["short"], "numbering": course["numbering"],
-        "corners": [{"no": no, "x": round(cx, 1), "y": round(cy, 1)} for no, cx, cy in course_corners_xy(course, (lat[0], lon[0]))],
+        "corners": [{"label": lab, "x": round(cx, 1), "y": round(cy, 1)} for lab, cx, cy in course_corners_xy(course, (lat[0], lon[0]))],
     }
 
     r = lambda a, n: np.round(np.asarray(a, dtype=float), n).tolist()  # noqa: E731

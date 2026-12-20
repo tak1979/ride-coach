@@ -205,6 +205,7 @@ def lap_channels(df, i0, i1, origin):
     ch = {"t": t, "s": s, "x": x, "y": y, "speed": g.speed.values.astype(float),
           "ax": long_g(g.speed.values, g.t.values), "ay": lateral_g(g.lat.values, g.lon.values, g.t.values)}
     ch["origin"] = origin if origin is not None else (float(g.lat.values[0]), float(g.lon.values[0]))   # the frame x/y are in
+    ch["lat"], ch["lon"] = g.lat.values.astype(float), g.lon.values.astype(float)
     ch["course"] = find_course(g.lat.values, g.lon.values)
     if "throttle" in g:
         th = g.throttle.values.astype(float)

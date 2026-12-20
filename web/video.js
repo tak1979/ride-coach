@@ -14,7 +14,7 @@ const v = (url) => `${url}${url.includes("?") ? "&" : "?"}v=${BUILD}`;
 const $ = (id) => document.getElementById(id);
 const tick = () => new Promise((r) => setTimeout(r, 30));
 const AUDIO_SECONDS = 180;   // the first three minutes of the sound are searched
-const PY_FILES = ["__init__.py", "geo.py", "gearing.py", "laps.py", "loader.py", "courses.py", "video.py"];
+const PY_FILES = ["__init__.py", "geo.py", "gearing.py", "laps.py", "loader.py", "courses_data.py", "courses.py", "video.py"];
 
 const S = {
   py: null, runs: [], run: null, vehicles: [], riders: [], vehicle: null, rider: null,

@@ -1,58 +1,26 @@
-"""Known courses and their corner names, keyed by GPS position.
+"""Known courses: corner names by GPS position, and one lap of the course with its edges.
 
-A log is matched to a course by where it was ridden (the median position is within `radius_m` of the course
-centre). The corners the report finds (speed minima) are then named after the nearest registered corner, so
-"5" on a map or in a table is the same corner in every log of that course. A corner that has no registered
-corner within MATCH_M keeps no number and is shown as "?".
+The data (courses_data.py) is generated from the GetECU `tracks` collection by analysis/tools/import_tracks.py.
 
-Coordinates are of public race tracks (corner apexes, taken from the author's own best laps), not of anyone's home.
-To add a course: append an entry to COURSES. `numbering` is "official" when the numbers are the ones on the
-circuit's own map, "provisional" when they only follow the riding order from the control line.
+* find_course(lat, lon)      which registered course a log was ridden on (median position near the course)
+* name_corners(ch, corners)  names for the corners the report found (speed minima): the nearest registered corner,
+                             or "?" when none is near. Courses with a lap line compare positions along the lap
+                             (so two lanes that pass close by are not mixed up); others compare distances.
+* project_to_lap(course, lat, lon)
+                             every logged position -> s_m (distance along the lap), offset_m (+ = right of the centre
+                             line), distances to the left/right edge, and the nearest registered corner.
 """
 import numpy as np
 
+from .courses_data import DATA
 from .geo import to_xy
 
-MATCH_M = 45.0          # a detected corner takes a registered name if one is this close (m) to its slowest point
+MATCH_M = 45.0          # default: a speed minimum takes a registered name if one is this close (m); courses set their own
+COURSES = DATA
 
-COURSES = [
-    {
-        "id": "okegawa_full",
-        "name": "桶川スポーツランド ロードコース（フルコース）",
-        "short": "桶川",
-        "numbering": "official",
-        "numbering_note": "公式コース図（2025/8 更新版）の□付き数字",
-        "center": (35.9733, 139.5255),
-        "radius_m": 1500.0,
-        "corners": [
-            {"no": 1, "lat": 35.9725959, "lon": 139.526108, "note": "26R/32R の高速コーナー"},
-            {"no": 2, "lat": 35.9726904, "lon": 139.526589, "note": "9R ヘアピン"},
-            {"no": 3, "lat": 35.9734134, "lon": 139.5256342, "note": "10R ヘアピン"},
-            {"no": 4, "lat": 35.9728252, "lon": 139.5259518, "note": "10R ヘアピン"},
-            {"no": 5, "lat": 35.9735416, "lon": 139.5254269, "note": "15R。手前に 8R の小さな切り返し"},
-            {"no": 6, "lat": 35.9737499, "lon": 139.5254225, "note": "16R。6・7 は切り返しの S 字"},
-            {"no": 7, "lat": 35.9737261, "lon": 139.5251256, "note": "8R"},
-            {"no": 8, "lat": 35.9741091, "lon": 139.525046, "note": "15R"},
-            {"no": 9, "lat": 35.973717, "lon": 139.524484, "note": "8R ヘアピン"},
-            {"no": 10, "lat": 35.9736279, "lon": 139.5249411, "note": "12R。メインストレートへの立ち上がり"},
-        ],
-    },
-    {
-        "id": "tomin_a",
-        "name": "トミンモーターランド Aコース",
-        "short": "トミン",
-        "numbering": "provisional",
-        "numbering_note": "コントロールラインから走る順の暫定番号（公式コース図の番号は未確認）",
-        "center": (36.1122, 140.3202),
-        "radius_m": 1500.0,
-        "corners": [
-            {"no": 1, "lat": 36.1127482, "lon": 140.3204791, "note": "R21 の右中速コーナー（134°）"},
-            {"no": 2, "lat": 36.1117588, "lon": 140.3207293, "note": "R10 の右ヘアピン（195°）。最遅"},
-            {"no": 3, "lat": 36.1124056, "lon": 140.3204591, "note": "R12 の左ヘアピン（145°）"},
-            {"no": 4, "lat": 36.1115928, "lon": 140.3196354, "note": "R11 の右ヘアピン（181°）。メインストレートへの立ち上がり"},
-        ],
-    },
-]
+
+def _usable(course):
+    return [c for c in course["corners"] if c.get("usable", True)]
 
 
 def find_course(lat, lon, courses=None):
@@ -65,7 +33,7 @@ def find_course(lat, lon, courses=None):
     mlat, mlon = float(np.median(lat[ok])), float(np.median(lon[ok]))
     best, best_d = None, None
     for c in COURSES if courses is None else courses:
-        x, y = to_xy([mlat], [mlon], c["center"])
+        x, y = to_xy([mlat], [mlon], tuple(c["center"]))
         d = float(np.hypot(x[0], y[0]))
         if d <= c["radius_m"] and (best is None or d < best_d):
             best, best_d = c, d
@@ -73,42 +41,169 @@ def find_course(lat, lon, courses=None):
 
 
 def course_corners_xy(course, origin):
-    """Registered corners as [(no, x, y)] in the metre frame of `origin` (the frame the channels use)."""
-    x, y = to_xy([c["lat"] for c in course["corners"]], [c["lon"] for c in course["corners"]], origin)
-    return [(c["no"], float(a), float(b)) for c, a, b in zip(course["corners"], x, y)]
+    """Registered corners as [(label, x, y)] in the metre frame of `origin` (the frame the channels use)."""
+    cs = _usable(course)
+    x, y = to_xy([c["lat"] for c in cs], [c["lon"] for c in cs], origin)
+    return [(c["label"], float(a), float(b)) for c, a, b in zip(cs, x, y)]
 
 
+# ---------------------------------------------------------------- one lap: distance along it, edges
+class Lap:
+    """The lap line of a course in metres, with the width at every point."""
+
+    def __init__(self, course):
+        lap = course["lap"]
+        a = np.array(lap["points"], dtype=float)
+        self.origin = (float(a[0, 1]), float(a[0, 2]))
+        self.s = a[:, 0]
+        self.length = float(lap["length_m"])
+        self.x, self.y = to_xy(a[:, 1], a[:, 2], self.origin)
+        self.left, self.right, self.capped = a[:, 3], a[:, 4], a[:, 5] > 0
+        d = np.diff(np.c_[self.x, self.y], axis=0)
+        self.seg_len = np.hypot(d[:, 0], d[:, 1])
+        self.seg_dir = d / np.maximum(self.seg_len, 1e-9)[:, None]
+
+    def _candidates(self, px, py, k=8, reach=40.0):
+        """Up to k places on the lap line near (px, py), one per stretch of line: (s, signed offset, distance)."""
+        ax, ay = self.x[:-1], self.y[:-1]
+        dx, dy = self.seg_dir[:, 0], self.seg_dir[:, 1]
+        L = self.seg_len
+        along = np.clip((px - ax) * dx + (py - ay) * dy, 0.0, L)
+        cx, cy = ax + along * dx, ay + along * dy
+        d = np.hypot(px - cx, py - cy)
+        local_min = (d <= np.roll(d, 1)) & (d <= np.roll(d, -1))          # nearest per stretch: lanes side by side stay apart
+        ids = np.flatnonzero(local_min & (d <= reach))
+        if len(ids) == 0:
+            ids = np.array([int(np.argmin(d))])
+        ids = ids[np.argsort(d[ids])][:k]
+        s = self.s[ids] + along[ids]
+        off = (px - cx[ids]) * dy[ids] - (py - cy[ids]) * dx[ids]          # + = right of the direction of travel
+        return s, off, d[ids]
+
+    def project(self, lat, lon, sigma=4.0):
+        """s_m, offset_m (+ right) and the distances to the left/right edge for each position, in riding order.
+
+        A position can be near two lanes of the line at once (hairpins, lanes side by side), so each is matched to
+        the whole ride at once: the way that fits the positions and the distance actually covered between them.
+        Positions that are not finite get the value of the one before."""
+        x, y = to_xy(lat, lon, self.origin)
+        n = len(x)
+        s_out, off_out = np.full(n, np.nan), np.full(n, np.nan)
+        good = np.flatnonzero(np.isfinite(x) & np.isfinite(y))
+        if len(good) == 0:
+            return self._edges(s_out, off_out)
+        K = 8
+        S = np.full((len(good), K), np.nan)
+        O = np.zeros((len(good), K))
+        E = np.full((len(good), K), np.inf)                                   # emission cost of each candidate
+        for r, i in enumerate(good):
+            cs, co, cd = self._candidates(x[i], y[i], K)
+            S[r, :len(cs)], O[r, :len(cs)], E[r, :len(cs)] = cs, co, cd ** 2 / (2 * sigma ** 2)
+        step = np.concatenate([[0.0], np.hypot(np.diff(x[good]), np.diff(y[good]))])   # how far the bike really moved
+        cost = E[0].copy()
+        back = np.zeros((len(good), K), dtype=int)
+        half = self.length / 2
+        for r in range(1, len(good)):
+            ds = (S[r][None, :] - S[r - 1][:, None] + half) % self.length - half   # candidate k at r from candidate j at r-1
+            width = max(4.0, 0.4 * step[r])
+            trans = np.abs(ds - step[r]) / width
+            trans = np.where(np.isnan(trans), np.inf, trans)
+            tot = cost[:, None] + trans
+            back[r] = np.argmin(tot, axis=0)
+            cost = tot[back[r], np.arange(K)] + E[r]
+            cost = np.where(np.isfinite(cost), cost, np.inf)
+        k = int(np.argmin(cost))
+        pick = np.zeros(len(good), dtype=int)
+        for r in range(len(good) - 1, -1, -1):
+            pick[r] = k
+            k = back[r][k]
+        s_out[good] = S[np.arange(len(good)), pick]
+        off_out[good] = O[np.arange(len(good)), pick]
+        for i in range(1, n):                                                  # a missing fix: the one before
+            if np.isnan(s_out[i]):
+                s_out[i], off_out[i] = s_out[i - 1], off_out[i - 1]
+        return self._edges(s_out, off_out)
+
+    def _edges(self, s_out, off_out):
+        left = np.interp(s_out, self.s, self.left)
+        right = np.interp(s_out, self.s, self.right)
+        return {"s_m": s_out, "offset_m": off_out, "to_left_edge_m": left + off_out, "to_right_edge_m": right - off_out,
+                "width_m": left + right}
+
+
+_laps = {}
+
+
+def lap_of(course):
+    """The Lap of a course, or None when it has no lap line."""
+    if "lap" not in course:
+        return None
+    if course["id"] not in _laps:
+        _laps[course["id"]] = Lap(course)
+    return _laps[course["id"]]
+
+
+def project_to_lap(course, lat, lon):
+    """Position along the lap, offset and edge distances for a log (see Lap.project), plus the nearest registered
+    corner: names[i] and corner_m[i] (distance along the lap, m; None without a lap line or corners)."""
+    lap = lap_of(course)
+    if lap is None:
+        raise ValueError(f"{course['short']} には1周の形状データがありません")
+    out = lap.project(np.asarray(lat, dtype=float), np.asarray(lon, dtype=float))
+    cs = [c for c in _usable(course) if "s_m" in c]
+    if cs:
+        cs_s = np.array([c["s_m"] for c in cs])
+        diff = np.abs(out["s_m"][:, None] - cs_s[None, :])
+        diff = np.minimum(diff, lap.length - diff)            # around the start/finish line
+        k = np.argmin(diff, axis=1)
+        out["corner"] = [cs[j]["label"] for j in k]
+        out["corner_m"] = diff[np.arange(len(k)), k]
+    return out
+
+
+# ---------------------------------------------------------------- naming the corners of a lap
 def name_corners(ch, corners):
-    """Labels for the corners found in a lap, in riding order: the registered number, "?" or the riding-order number.
+    """Labels for the corners found in a lap, in riding order: the registered label, "?" or the riding-order number.
 
-    `ch` is a lap's channels (needs x, y and, when a course was matched, ch["course"] and ch["origin"]).
+    `ch` is a lap's channels (x, y, and for a matched course ch["course"], ch["origin"], ch["lat"], ch["lon"]).
     `corners`: the (index, distance, speed) tuples from find_corners. Each registered corner is given to at most
     one detected corner (the closest pair first).
     """
     course = ch.get("course")
-    if course is None or ch.get("origin") is None:
+    if course is None or ch.get("origin") is None or not corners:
         return [str(k) for k in range(1, len(corners) + 1)]
-    reg = course_corners_xy(course, ch["origin"])
+    tol = float(course.get("match_m", MATCH_M))
+    lap = lap_of(course)
+    cs = _usable(course)
     pairs = []
-    for k, (i, _, _) in enumerate(corners):
-        for no, rx, ry in reg:
-            d = float(np.hypot(ch["x"][i] - rx, ch["y"][i] - ry))
-            if d <= MATCH_M:
-                pairs.append((d, k, no))
+    if lap is not None and ch.get("lat") is not None and all("s_m" in c for c in cs):
+        proj = lap.project(np.asarray(ch["lat"], dtype=float), np.asarray(ch["lon"], dtype=float))
+        for k, (i, _, _) in enumerate(corners):
+            for c in cs:
+                d = abs(proj["s_m"][i] - c["s_m"])
+                d = min(d, lap.length - d)
+                if d <= tol:
+                    pairs.append((d, k, c["label"]))
+    else:
+        for k, (i, _, _) in enumerate(corners):
+            for label, rx, ry in course_corners_xy(course, ch["origin"]):
+                d = float(np.hypot(ch["x"][i] - rx, ch["y"][i] - ry))
+                if d <= tol:
+                    pairs.append((d, k, label))
     labels = ["?"] * len(corners)
-    used_k, used_no = set(), set()
-    for d, k, no in sorted(pairs):
-        if k in used_k or no in used_no:
+    used_k, used_l = set(), set()
+    for d, k, label in sorted(pairs):
+        if k in used_k or label in used_l:
             continue
-        labels[k] = str(no)
+        labels[k] = label
         used_k.add(k)
-        used_no.add(no)
+        used_l.add(label)
     return labels
 
 
 def numbering_text(ch):
-    """One sentence for the report about what the corner numbers mean, or None without a matched course."""
+    """One sentence for the report about what the corner names mean, or None without a matched course."""
     course = ch.get("course")
     if course is None:
         return None
-    return f"{course['short']}のコーナー番号は{course['numbering_note']}です。"
+    return f"{course['short']}のコーナー名は{course['numbering_note']}です。"
