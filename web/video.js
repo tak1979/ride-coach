@@ -225,12 +225,23 @@ function overlayFor() {
   S.overlay.statics.clear();
   return S.overlay;
 }
+// our own play controls: the browser's bar would sit on top of the meters
+const fmtT = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+function syncControls() {
+  const vid = $("pv"), dur = vid.duration || 0;
+  $("playBtn").textContent = vid.paused ? "▶ 再生" : "⏸ 一時停止";
+  if (document.activeElement !== $("seek") && dur) $("seek").value = Math.round(vid.currentTime / dur * 1000);
+  $("timeText").textContent = `${fmtT(vid.currentTime)} / ${fmtT(dur)}`;
+}
+$("playBtn").onclick = () => { const v = $("pv"); v.paused ? v.play() : v.pause(); };
+$("seek").oninput = () => { const v = $("pv"); if (v.duration) v.currentTime = $("seek").value / 1000 * v.duration; };
 function startPreview() {
   cancelAnimationFrame(S.raf);
   overlayFor();
   const vid = $("pv"), cv = $("pc"), ctx = cv.getContext("2d");
   const frame = () => {
     ctx.clearRect(0, 0, cv.width, cv.height);
+    syncControls();
     S.overlay.draw(ctx, cv.width, cv.height, vid.currentTime, S.offset, vid.currentTime);
     S.raf = requestAnimationFrame(frame);
   };

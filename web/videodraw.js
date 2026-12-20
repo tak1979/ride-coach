@@ -19,6 +19,9 @@ const MAP = { x: 12, y: 12, w: 500, h: 560 };
 const MAP_C = [MAP.x + MAP.w / 2, MAP.y + MAP.h * 0.62];
 const MAP_PX_PER_M = MAP.w / 100;
 export const TITLE_SECONDS = 3.2;
+// rev meter: the outer ring (R + 4) must stay clear of the throttle panel, which ends at x = 1700
+const REV_R = 172;
+const REV = { R: REV_R, gx: W - 12 - REV_R - 8, gy: H - 12 - REV_R - 8 };
 
 const mk = (w, h) => (typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h }));
 
@@ -135,7 +138,7 @@ export class Overlay {
     txt(ctx, "10%", bx + bw + 14, y10 - 4, 22, ORANGE, "left");
 
     // rev meter
-    const R = 186, gx = W - 12 - R - 4, gy = H - 12 - R - 4;
+    const { R, gx, gy } = REV;
     ctx.save(); ctx.globalAlpha = 0.6; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(gx, gy, R + 4, 0, 2 * Math.PI); ctx.fill(); ctx.restore();
     ctx.beginPath(); ctx.arc(gx, gy, R + 4, 0, 2 * Math.PI); ctx.strokeStyle = "#e0e0e0"; ctx.lineWidth = 4; ctx.stroke();
     const pt = this._pt(max);
@@ -147,13 +150,13 @@ export class Overlay {
     const redPts = [];
     for (let i = 0; i < 8; i++) redPts.push(pt(red + (max - red) * i / 7, 0.95));
     line(ctx, redPts, RED, 9);
-    txt(ctx, "rpm", gx, gy - 46, 24, DIM);
-    txt(ctx, "推定", gx - 82, gy + 52, 22, DIM);
-    txt(ctx, "km/h", gx + 40, gy + 110, 24, DIM);
+    txt(ctx, "rpm", gx, gy - 42, 24, DIM);
+    txt(ctx, "推定", gx - 76, gy + 50, 22, DIM);
+    txt(ctx, "km/h", gx, gy + 136, 24, DIM);
     return c;
   }
   _pt(max) {
-    const R = 186, gx = W - 12 - R - 4, gy = H - 12 - R - 4;
+    const { R, gx, gy } = REV;
     return (rpm, k) => {
       const a = ((225 - 270 * rpm / max) * Math.PI) / 180;
       return [gx + R * k * Math.cos(a), gy - R * k * Math.sin(a)];
@@ -256,13 +259,13 @@ export class Overlay {
   }
 
   _rev(ctx, d) {
-    const R = 186, gx = W - 12 - R - 4, gy = H - 12 - R - 4;
+    const { R, gx, gy } = REV;
     const { max } = this.gauge, pt = this._pt(max), rpm = Math.min(d.rpm, max);
     line(ctx, [pt(rpm, 0.62), pt(rpm, 0.99)], GREEN, 8, { cap: "round" });
-    txt(ctx, (Math.round(d.rpm / 10) * 10).toLocaleString("en-US"), gx, gy - 82, 50, "#fff", "center", true);
-    txt(ctx, d.gear ? String(d.gear) : "N", gx, gy + 16, 110, GREEN, "center", true);
-    if (d.up) { txt(ctx, "▲", gx + 82, gy + 6, 44, GREEN, "center", true); txt(ctx, "UP", gx + 82, gy + 44, 24, GREEN); }
-    txt(ctx, d.speed.toFixed(0), gx - 22, gy + 100, 56, "#fff", "center", true);
+    txt(ctx, (Math.round(d.rpm / 10) * 10).toLocaleString("en-US"), gx, gy - 76, 46, "#fff", "center", true);
+    txt(ctx, d.gear ? String(d.gear) : "N", gx, gy + 14, 104, GREEN, "center", true);
+    if (d.up) { txt(ctx, "▲", gx + 76, gy + 6, 44, GREEN, "center", true); txt(ctx, "UP", gx + 76, gy + 44, 24, GREEN); }
+    txt(ctx, d.speed.toFixed(0), gx, gy + 96, 56, "#fff", "center", true);
   }
 
   _throttle(ctx, d) {

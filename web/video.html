@@ -85,8 +85,13 @@
     <progress id="syncBar" max="100" value="0" hidden></progress>
     <div id="syncNote" class="dim"></div>
     <div class="stage" id="stage">
-      <video id="pv" controls playsinline preload="auto"></video>
+      <video id="pv" playsinline preload="auto"></video>
       <canvas id="pc" width="1280" height="720"></canvas>
+    </div>
+    <div class="row" style="margin-top:8px;align-items:center">
+      <button id="playBtn" style="min-width:5.5em">▶ 再生</button>
+      <input id="seek" type="range" min="0" max="1000" value="0" style="flex:1" aria-label="再生位置">
+      <span id="timeText" class="dim" style="min-width:7.5em;text-align:right"></span>
     </div>
     <div class="dim" style="margin-top:6px">再生して、エンジン音と回転計の針が合っているか確かめます。
       <b>音より針が遅れていたら「先へ」、先に動いてしまうなら「戻す」</b>を押してください。</div>
