@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from .gearing import radius_factor, resolve_kappa
+from .courses import course_corners_xy, find_course
 from .geo import lateral_g, long_g, smooth, to_xy
 from .laps import best_lap
 from .loader import load_text
@@ -145,10 +146,16 @@ def video_data(csv_text, options_json):
                 keep.append(i)
         road.append({"no": l["no"], "p": np.round(np.c_[px[keep], py[keep]].ravel(), 1).tolist()})
 
+    course = find_course(lat, lon)
+    course_out = None if course is None else {
+        "name": course["name"], "short": course["short"], "numbering": course["numbering"],
+        "corners": [{"no": no, "x": round(cx, 1), "y": round(cy, 1)} for no, cx, cy in course_corners_xy(course, (lat[0], lon[0]))],
+    }
+
     r = lambda a, n: np.round(np.asarray(a, dtype=float), n).tolist()  # noqa: E731
     return json.dumps({
         "rt": r(rt, 3), "rpm": r(rpm, 0), "thr": None if thr is None else r(thr, 0), "gear": gear.astype(int).tolist(),
         "gps": {"t": r(tg, 3), "x": r(x, 2), "y": r(y, 2), "speed": r(speed, 1), "ay": r(ay, 3), "ax": r(ax, 3),
                 "h": r(heading, 3)},
-        "laps": out_laps, "best_no": best["no"] if best else None, "road": road, "gps_lead": GPS_LEAD,
+        "laps": out_laps, "best_no": best["no"] if best else None, "road": road, "course": course_out, "gps_lead": GPS_LEAD,
     }, separators=(",", ":"))

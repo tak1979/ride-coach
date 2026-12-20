@@ -212,6 +212,7 @@ export class Telemetry {
     this.bestNo = data.best_no;
     this.best = (data.laps.find((l) => l.no === data.best_no) || {}).time ?? null;
     this.road = data.road;
+    this.course = data.course || null;   // a registered course: {short, numbering, corners:[{no,x,y}]}
     this.upT = [];   // when the gear went up (for the ▲ UP mark)
     for (let i = 1; i < this.gear.length; i++) if (this.gear[i] > this.gear[i - 1] && this.gear[i - 1] > 0) this.upT.push(this.rt[i]);
   }

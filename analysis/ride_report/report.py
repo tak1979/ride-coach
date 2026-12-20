@@ -18,6 +18,7 @@ from matplotlib.legend_handler import HandlerTuple  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
+from .courses import find_course, name_corners, numbering_text  # noqa: E402
 from .geo import lateral_g, long_g, samples_for, smooth, to_xy  # noqa: E402
 from .laps import REASONS, best_lap, compare_lap, fmt_time, reason_text  # noqa: E402
 from . import textmetrics  # noqa: E402
@@ -83,6 +84,8 @@ TEXT = {
         "speed_kmh": "速度 [km/h]",
         "map_note": "位置は始点からの相対距離（緯度経度は載せていません）。□の数字＝速度が下がりきった点（コーナー）に"
                     "走った順で自動で付けた番号で、公式のコーナー番号ではありません",
+        "map_note_named": "位置は始点からの相対距離（緯度経度は載せていません）。□の数字＝速度が下がりきった点（コーナー）。{note}"
+                          "登録したコーナーに近くない点は「?」です",
         "start": "スタート/フィニッシュ", "scale": "100 m",
         "top_callout": "吹き出し＝セクター（コーナーとコーナーの間）の最高速",
         "corner_tbl": "コーナーの最低速度", "corner": "コーナー", "cmp_short": "比較",
@@ -143,6 +146,8 @@ TEXT = {
         "speed_kmh": "Speed [km/h]",
         "map_note": "Positions are metres from the start point (no latitude/longitude shown). Boxed numbers mark where "
                     "the speed bottoms out (corners), numbered in riding order - not official corner numbers",
+        "map_note_named": "Positions are metres from the start point (no latitude/longitude shown). Boxed numbers mark where "
+                          "the speed bottoms out (corners). {note} A point with no registered corner near it shows \"?\"",
         "start": "Start/Finish", "scale": "100 m",
         "top_callout": "Callout = top speed of each sector (between corners)",
         "corner_tbl": "Corner minimum speed", "corner": "Corner", "cmp_short": "Compared",
@@ -199,6 +204,8 @@ def lap_channels(df, i0, i1, origin):
     s = np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(y)))])
     ch = {"t": t, "s": s, "x": x, "y": y, "speed": g.speed.values.astype(float),
           "ax": long_g(g.speed.values, g.t.values), "ay": lateral_g(g.lat.values, g.lon.values, g.t.values)}
+    ch["origin"] = origin if origin is not None else (float(g.lat.values[0]), float(g.lon.values[0]))   # the frame x/y are in
+    ch["course"] = find_course(g.lat.values, g.lon.values)
     if "throttle" in g:
         th = g.throttle.values.astype(float)
         lead = THROTTLE_LEAD_S.get(df.attrs.get("preset"), 0.0)
@@ -231,6 +238,17 @@ def time_delta(ref, cmp, n=1000):
     return f * ref["s"][-1], t_cmp - t_ref
 
 
+class Corners(list):
+    """The corners of a lap, [(index, distance, speed)] in riding order, plus `labels`: how each is named."""
+    labels = None
+
+
+def corner_labels(corners):
+    """Names of the corners ("5" ...): the registered number on a known course, else the riding-order number."""
+    lab = getattr(corners, "labels", None)
+    return list(lab) if lab is not None and len(lab) == len(corners) else [str(k) for k in range(1, len(corners) + 1)]
+
+
 def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
     """Points where the speed bottoms out, in riding order: list of (index, distance, speed).
 
@@ -239,12 +257,12 @@ def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
     """
     s = ch["s"]
     if len(s) < 5 or s[-1] <= 0:
-        return []
+        return Corners()
     v = smooth(ch["speed"], samples_for(ch["t"], 1.0))
     lo = np.searchsorted(s, s - window_m)
     hi = np.searchsorted(s, s + window_m, side="right")
     back = np.searchsorted(s, s - lookback_m)
-    out = []
+    out = Corners()
     for i in range(len(s)):
         # a dip right at the start/finish line is only the edge of the lap (the speed keeps falling into
         # the next lap's first corner), not a corner
@@ -257,6 +275,7 @@ def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
         if out and s[i] - out[-1][1] < window_m:
             continue
         out.append((i, float(s[i]), float(ch["speed"][max(0, i - 3):i + 4].min())))
+    out.labels = name_corners(ch, out)
     return out
 
 
@@ -345,10 +364,10 @@ def _box(ax, x, y, label, fontsize=9, **kw):
 
 
 def _corner_ticks(ax, corners, top=True):
-    for n, (_, s, _) in enumerate(corners, start=1):
+    for lab, (_, s, _) in zip(corner_labels(corners), corners):
         ax.axvline(s, color="#c8c8c8", lw=0.7, ls=":", zorder=0)
         if top:
-            ax.text(s, 1.0, str(n), transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=7.5,
+            ax.text(s, 1.0, lab, transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=7.5,
                     color=INK, bbox=dict(boxstyle="square,pad=0.15", fc="white", ec="#777777", lw=0.6))
 
 
@@ -473,9 +492,9 @@ def _corner_label_points(ch, idx, offset):
 def _draw_course(ax, ch, corners, lw_base=12):
     ax.plot(ch["x"], ch["y"], color=COURSE, lw=lw_base, solid_capstyle="round", zorder=1)
     ext = max(np.ptp(ch["x"]), np.ptp(ch["y"]), 1.0)
-    for n, ((i, _, _), (px, py)) in enumerate(zip(corners, _corner_label_points(ch, [c[0] for c in corners], ext * 0.055)), start=1):
+    for lab, ((i, _, _), (px, py)) in zip(corner_labels(corners), zip(corners, _corner_label_points(ch, [c[0] for c in corners], ext * 0.055))):
         ax.plot([ch["x"][i], px], [ch["y"][i], py], color="#888888", lw=0.6, zorder=4)
-        _box(ax, px, py, str(n))
+        _box(ax, px, py, lab)
     # start/finish: a bar across the track and an arrow in the riding direction
     j = min(len(ch["x"]) - 1, 5)
     tx, ty = ch["x"][j] - ch["x"][0], ch["y"][j] - ch["y"][0]
@@ -604,9 +623,10 @@ def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
         for (h, x, ha), col in zip(heads, (MUTE, REF_DARK, CMP_COLOR)):
             fig.text(x, y, h, fontsize=8.5, color=col, ha=ha, va="center", weight="normal" if col == MUTE else "bold")
         fig.add_artist(Line2D([tx0, tx1], [y - rh / 2] * 2, lw=0.8, color="#dddddd", transform=fig.transFigure))
+        labs = corner_labels(corners)
         for n, (_, _, v) in enumerate(corners, start=1):
             y -= rh
-            fig.text(tx0 + 0.012, y, str(n), fontsize=8.5, ha="center", va="center", color=INK,
+            fig.text(tx0 + 0.012, y, labs[n - 1], fontsize=8.5, ha="center", va="center", color=INK,
                      bbox=dict(boxstyle="square,pad=0.2", fc="white", ec="#555555", lw=0.7))
             fig.text(tx0 + 0.13, y, f"{v:.0f} km/h", fontsize=9.5, ha="right", va="center", color=INK)
             if cmp_v is not None and np.isfinite(cmp_v[n - 1]):
@@ -615,7 +635,7 @@ def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
                 fig.text(tx0 + 0.235, y, f"({d:+.0f})", fontsize=8.5, ha="left", va="center",
                          color=RED if abs(d) >= 3 else MUTE)
             fig.add_artist(Line2D([tx0, tx1], [y - rh / 2] * 2, lw=0.5, color="#e6e6e6", transform=fig.transFigure))
-    _note(fig, T["map_note"])
+    _note(fig, T["map_note_named"].format(note=numbering_text(ch)) if ch.get("course") else T["map_note"])
     pdf.savefig(fig)
     plt.close(fig)
 
@@ -1243,7 +1263,7 @@ def sector_time_gaps(ref, cmp, corners):
     s, dt = time_delta(ref, cmp)
     cuts = [0.0] + [c[1] for c in corners] + [float(s[-1])]
     at = np.interp(cuts, s, dt)
-    names = ["S/F"] + [str(n) for n in range(1, len(corners) + 1)] + ["S/F"]
+    names = ["S/F"] + corner_labels(corners) + ["S/F"]
     return [(names[k], names[k + 1], float(at[k + 1] - at[k])) for k in range(len(cuts) - 1)]
 
 
@@ -1354,7 +1374,9 @@ def lap_corner_rows(ref, cmp=None, corners=None):
         return corner_rows(ref, cmp, corners=corners), ref, cmp
     ref_x = lap_with_lead_in(*ref["src"])
     cmp_x = lap_with_lead_in(*cmp["src"]) if cmp is not None and "src" in cmp else cmp
-    rows = corner_rows(ref_x, cmp_x, corners=[(i + ref_x["k0"], s, v) for i, s, v in corners])
+    shifted = Corners((i + ref_x["k0"], s, v) for i, s, v in corners)
+    shifted.labels = getattr(corners, "labels", None)
+    rows = corner_rows(ref_x, cmp_x, corners=shifted)
     return rows, ref_x, cmp_x
 
 
@@ -1368,10 +1390,12 @@ def corner_rows(ref, cmp=None, window_m=40.0, corners=None):
     """
     rows = []
     scale = ref["s"][-1] / cmp["s"][-1] if cmp is not None else 1.0
-    for n, (i, s, v) in enumerate(find_corners(ref) if corners is None else corners, start=1):
+    corners = find_corners(ref) if corners is None else corners
+    labs = corner_labels(corners)
+    for n, (i, s, v) in enumerate(corners, start=1):
         off = _throttle_off_before(ref, i)
         on = _throttle_on_after(ref, i, off)
-        row = {"n": n, "i": i, "s": s, "vmin": v, "off_s": off,
+        row = {"n": n, "label": labs[n - 1], "i": i, "s": s, "vmin": v, "off_s": off,
                "off_m": float(s - off) if off is not None else None,
                "on_s": on, "on_m": float(on - s) if on is not None else None}
         row.update(_corner_g(ref, i, off, on))

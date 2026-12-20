@@ -17,6 +17,7 @@ from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate, reason_text
 from .loader import load_text
+from .courses import numbering_text
 from .report import (LEAN_G, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
                      render_pngs, sector_time_gaps, sector_top_speeds)
 
@@ -123,9 +124,11 @@ def _corner_section(ref, cmp, main, cmp_desc):
     if not rows:
         return []
     has_th = "throttle" in ref
+    named = numbering_text(ref)
     out = ["", f"## コーナー別（周 {main['no']}）",
-           "コーナー番号は、速度が下がりきった点に走った順で自動で付けた番号です（公式の番号ではありません）。"
-           "距離はスタート/フィニッシュ線からの走行距離(m)です。"]
+           (named + "速度が下がりきった点のうち登録したコーナーに近くないものは「?」です。" if named else
+            "コーナー番号は、速度が下がりきった点に走った順で自動で付けた番号です（公式の番号ではありません）。")
+           + "距離はスタート/フィニッシュ線からの走行距離(m)です。"]
     if has_th:
         out.append("ブレーキ操作はデータにありません。「アクセルを閉じた位置」＝スロットル開度が10%未満に下がった点で、"
                    "減速の始まりを代用しています（その後のブレーキの強さ・タイミングは分かりません）。"
@@ -143,7 +146,7 @@ def _corner_section(ref, cmp, main, cmp_desc):
         out.append("このログにはスロットルの列がないため、アクセルの位置は分かりません（最低速と横Gのみ）。")
         out.append("コーナー | 距離 | 最低速 | 横Gピーク")
     for r in rows:
-        cells = [f"{r['n']}", f"{r['s']:.0f} m", f"{r['vmin']:.0f} km/h"]
+        cells = [f"{r['label']}", f"{r['s']:.0f} m", f"{r['vmin']:.0f} km/h"]
         if has_th:
             off = r["off_s"]
             cells += [_pos(off) if off is not None else "-",
@@ -169,7 +172,7 @@ def _corner_section(ref, cmp, main, cmp_desc):
         for r in rows:
             if "cmp_vmin" not in r:
                 continue
-            cells = [f"{r['n']}", f"{_sg(r['cmp_vmin'] - r['vmin'])} km/h",
+            cells = [f"{r['label']}", f"{_sg(r['cmp_vmin'] - r['vmin'])} km/h",
                      f"{r['cmp_peak_g'] - r['peak_g']:+.2f} G" if r.get("cmp_peak_g") is not None and r.get("peak_g") is not None else "-"]
             if has_th:
                 cells.append(f"{_sg(r['cmp_off_s'] - r['off_s'])} m"
@@ -190,8 +193,8 @@ def _corner_section(ref, cmp, main, cmp_desc):
     tops = sector_top_speeds(ref, find_corners(ref))
     if tops:
         out.append("")
-        n = len(rows)
-        names = [f"コーナー{k}→{k + 1}" for k in range(1, len(tops))] + [f"コーナー{n}→1（線をまたぐ）"]
+        labs = [r["label"] for r in rows]
+        names = [f"コーナー{labs[k - 1]}→{labs[k]}" for k in range(1, len(tops))] + [f"コーナー{labs[-1]}→{labs[0]}（線をまたぐ）"]
         out.append("セクター最高速（コーナーとコーナーの間）: " +
                    ", ".join(f"{nm} {v:.0f} km/h（{ref['s'][i]:.0f} m 付近）" for nm, (i, v) in zip(names, tops)))
     return out

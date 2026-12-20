@@ -235,6 +235,17 @@ export class Overlay {
     line(ctx, path.slice(0, 11), BLUE, 9, { cap: "round" });
     ctx.beginPath(); ctx.arc(cx, cy, 13, 0, 2 * Math.PI); ctx.fillStyle = BLUE; ctx.fill();
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 3.5; ctx.stroke();
+    // registered corners of a known course: the corner number in a box (not in the clipped-out surroundings)
+    if (this.tel.course) {
+      for (const c of this.tel.course.corners) {
+        if (Math.abs(c.x - px) > 110 || Math.abs(c.y - py) > 110) continue;
+        const [u, v] = tf(c.x, c.y);
+        const s = String(c.no), w = s.length > 1 ? 40 : 30;
+        ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(u - w / 2, v - 15, w, 30);
+        ctx.strokeStyle = "#ffd24a"; ctx.lineWidth = 2; ctx.strokeRect(u - w / 2, v - 15, w, 30);
+        txt(ctx, s, u, v + 1, 24, "#ffd24a", "center", true);
+      }
+    }
     ctx.restore();
     // north arrow: north is where "up" points when the bike heads along h
     const nu = -Math.cos(h), nv = Math.sin(h), ox = MAP.x + MAP.w - 50, oy = MAP.y + 90;

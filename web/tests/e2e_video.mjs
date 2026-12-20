@@ -40,6 +40,10 @@ try {
   check(Math.abs(sync.off - truth.offset) <= 0.1, `auto offset within 0.1 s (got ${sync.off.toFixed(3)}, truth ${truth.offset})`);
   check(sync.conf === "high", `confidence high (${sync.conf})`);
 
+  if (truth.okegawa) {
+    const c = await page.evaluate(() => window.__rc.tel.course && { short: window.__rc.tel.course.short, n: window.__rc.tel.course.corners.length });
+    check(c && c.short === "桶川" && c.n === 10, `registered course found from the GPS position (${JSON.stringify(c)})`);
+  }
   await page.waitForSelector("#pv");
   await page.evaluate(() => { document.getElementById("pv").currentTime = 20; });
   await page.waitForTimeout(1500);

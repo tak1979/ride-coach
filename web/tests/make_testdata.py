@@ -26,6 +26,9 @@ def rpm_at(t):
     return base + 350 * np.sin(2 * np.pi * t / 2.3) + 500 * np.sin(2 * np.pi * t / 13.7 + 1.0)
 
 
+LAT0, LON0 = 0.001, 0.001      # the made-up place; --okegawa moves the circle onto a registered course instead
+
+
 def make_log(path):
     ends = np.cumsum(LAPS)
     total = ends[-1] + 5.0
@@ -43,7 +46,7 @@ def make_log(path):
         thr = float(np.clip(55 + 60 * np.sin(2 * np.pi * t / 4.6), 0, 102))
         lt = int(round(LAPS[lap - 1] * 1000)) if lap >= 1 and lap - 1 < len(LAPS) else 0
         rows.append(",".join(str(x) for x in (
-            lap, int(rpm_at(t)), round(thr, 1), round(v, 1), 0.001 + R * np.sin(a) / 111320.0, 0.001 + R * (1 - np.cos(a)) / 111320.0,
+            lap, int(rpm_at(t)), round(thr, 1), round(v, 1), LAT0 + R * np.sin(a) / 111320.0, LON0 + R * (1 - np.cos(a)) / 111320.0,
             lt, round(tl - start, 2) if lap >= 0 else 0.0, round(t, 2))))
     Path(path).write_text("\n".join(rows) + "\n")
 
@@ -66,8 +69,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--video-seconds", type=float, default=60.0)
+    ap.add_argument("--okegawa", action="store_true", help="put the circle on the registered Okegawa course (corner markers)")
     ap.add_argument("--portrait", action="store_true", help="720x1280 instead of 1280x720")
     a = ap.parse_args()
+    global LAT0, LON0
+    if a.okegawa:
+        LAT0, LON0 = 35.9733 - 0.0004, 139.5255 - 0.0006
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     make_log(out / "ride_dlogLap.dat.csv")
@@ -76,7 +83,7 @@ def main():
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"testsrc2=size={size}:rate=25", "-i", str(out / "engine.wav"),
                     "-t", str(a.video_seconds), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "50", "-c:a", "aac", "-b:a", "128k", "-shortest",
                     str(out / "engine.mp4")], check=True)
-    (out / "truth.json").write_text(json.dumps({"offset": OFFSET, "laps": LAPS, "video_seconds": a.video_seconds}))
+    (out / "truth.json").write_text(json.dumps({"offset": OFFSET, "laps": LAPS, "video_seconds": a.video_seconds, "okegawa": a.okegawa}))
     print(out)
 
 
