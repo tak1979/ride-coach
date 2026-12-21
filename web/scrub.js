@@ -1,0 +1,222 @@
+"use strict";
+// シークバー（周内の時間）。解析結果のページ（SVG）の上に時刻カーソルを重ね、その時刻の値を出す。
+// 時間軸は「その周のスタートからの時間」。比較周（教師データ・同じ走行の別の周）も同じ周内時間で読む。
+// データは analysis/ride_report/webapi.py の scrub_data（時刻ごとの速度・位置など＋各ページの図の位置）。
+// 外へは何も送らない（計測にも載せない）。
+(function () {
+  let NS = null;   // the SVG namespace, taken from the page's own <svg> (so no address is written here)
+  const KEYS = ["s", "x", "y", "speed", "rpm", "throttle", "ay", "ax"];
+  const S = { data: null, t: 0, layers: [], bars: [], raf: 0 };
+
+  /** The lap's values at lap time t (linear between rows). Past the lap's end the last row is kept (ended = true). */
+  function at(ch, t) {
+    const T = ch.t, n = T.length;
+    const tt = Math.min(Math.max(t, T[0]), T[n - 1]);
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= tt) lo = m; else hi = m; }
+    const f = hi === lo ? 0 : (tt - T[lo]) / (T[hi] - T[lo]);
+    const out = { ended: t > T[n - 1] };
+    for (const k of KEYS) {
+      const a = ch[k];
+      const p = a ? a[lo] : null, q = a ? a[hi] : null;
+      out[k] = p == null || q == null ? null : p + (q - p) * f;
+    }
+    return out;
+  }
+
+  /** Both laps at lap time t. The comparison lap's distance is scaled to the analysed lap's length, as the graphs draw it. */
+  function state(data, t) {
+    const ref = at(data.ref, t);
+    let cmp = null;
+    if (data.cmp) {
+      cmp = at(data.cmp, t);
+      cmp.sScaled = cmp.s * (data.ref.len / data.cmp.len);
+    }
+    return { ref, cmp };
+  }
+
+  const px = (b, v) => b.bbox[0] + ((v - b.xlim[0]) / (b.xlim[1] - b.xlim[0])) * (b.bbox[2] - b.bbox[0]);
+  const py = (b, v) => b.bbox[3] - ((v - b.ylim[0]) / (b.ylim[1] - b.ylim[0])) * (b.bbox[3] - b.bbox[1]);
+  const within = (b, x, y) => x >= b.xlim[0] && x <= b.xlim[1] && (y === undefined || (y >= b.ylim[0] && y <= b.ylim[1]));
+
+  /** Where each marked graph shows the lap at this moment: [{kind, ref: {x, y}|null, cmp: ..., ended}], x/y in SVG units. */
+  function positions(boxes, st) {
+    return boxes.map((b) => {
+      const one = (v, who) => {
+        if (!v) return null;
+        if (b.kind === "dist") {
+          const d = (who === "cmp" ? v.sScaled : v.s) - b.off;
+          return v.s != null && within(b, d) ? { x: px(b, d) } : null;
+        }
+        const [dx, dy] = b.kind === "map" ? [v.x, v.y] : [v.ay, v.ax];
+        return dx != null && dy != null && within(b, dx, dy) ? { x: px(b, dx), y: py(b, dy) } : null;
+      };
+      return { kind: b.kind, ref: one(st.ref, "ref"), cmp: one(st.cmp, "cmp"), cmpEnded: !!(st.cmp && st.cmp.ended) };
+    });
+  }
+
+  const fmtT = (t) => t.toFixed(2);
+  const shortLabel = (s) => String(s || "").split(" (")[0];
+  const num = (v, d) => (v == null ? "-" : v.toFixed(d));
+
+  /** The readout under the bar: one row per lap. */
+  function readout(data, t) {
+    const st = state(data, t);
+    const row = (v, label, color) => {
+      const parts = [`速度 ${num(v.speed, 0)} km/h`];
+      if (v.rpm != null) parts.push(`回転 ${num(v.rpm, 0)} rpm`);
+      if (v.throttle != null) parts.push(`アクセル ${num(v.throttle, 0)}%`);
+      if (v.ay != null) parts.push(`横G ${num(Math.abs(v.ay), 2)}`);
+      if (v.ax != null) parts.push(`前後G ${v.ax >= 0 ? "+" : "−"}${num(Math.abs(v.ax), 2)}`);
+      return { color, label: shortLabel(label), text: parts.join("　"), dist: `${num(v.s, 0)} m`, ended: v.ended };
+    };
+    const rows = [row(st.ref, data.ref.label, data.colors.ref)];
+    if (st.cmp) {
+      const r = row(st.cmp, data.cmp.label, data.colors.cmp);
+      const gap = st.cmp.s - st.ref.s;   // metres actually ridden; + = the comparison lap is further along at this lap time
+      r.dist = st.cmp.ended ? "周回済み" : `${num(st.cmp.s, 0)} m（走行距離の差 ${gap >= 0 ? "+" : "−"}${Math.abs(gap).toFixed(0)} m）`;
+      rows.push(r);
+    }
+    return rows;
+  }
+
+  // ---------------------------------------------------------------- drawing over a page's SVG
+  const el = (name, attrs) => {
+    const e = document.createElementNS(NS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  };
+
+  /** Lay a cursor layer over one page's SVG (a no-op for a page with no marked graph). */
+  function attachPage(svg, pageIndex) {
+    if (!S.data || !svg) return;
+    const boxes = S.data.pages[pageIndex] || [];
+    if (!boxes.length) return;
+    NS = svg.namespaceURI;
+    const g = el("g", { class: "scrub-layer", "pointer-events": "none" });
+    const items = boxes.map((b) => {
+      const mk = (who) => {
+        const color = S.data.colors[who];
+        let e;
+        if (b.kind === "dist") e = el("line", { y1: b.bbox[1], y2: b.bbox[3], stroke: color, "stroke-width": who === "ref" ? 1.6 : 1.3, "stroke-dasharray": who === "cmp" ? "5 3" : "none" });
+        else e = el("circle", { r: who === "ref" ? 5 : 4.2, fill: who === "ref" ? color : "#fff", stroke: who === "ref" ? "#fff" : color, "stroke-width": 1.6 });
+        e.setAttribute("visibility", "hidden");
+        g.appendChild(e);
+        return e;
+      };
+      return { ref: mk("ref"), cmp: S.data.cmp ? mk("cmp") : null };
+    });
+    svg.appendChild(g);
+    S.layers.push({ g, boxes, items });
+    paint(S.layers[S.layers.length - 1], state(S.data, S.t));
+  }
+
+  function paint(layer, st) {
+    const pos = positions(layer.boxes, st);
+    pos.forEach((p, i) => {
+      const it = layer.items[i], dist = p.kind === "dist";
+      for (const who of ["ref", "cmp"]) {
+        const e = it[who], q = p[who];
+        if (!e) continue;
+        if (!q) { e.setAttribute("visibility", "hidden"); continue; }
+        e.setAttribute("visibility", "visible");
+        if (dist) { e.setAttribute("x1", q.x); e.setAttribute("x2", q.x); } else { e.setAttribute("cx", q.x); e.setAttribute("cy", q.y); }
+        e.setAttribute("opacity", who === "cmp" && p.cmpEnded ? 0.45 : 1);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------- the bar
+  const maxCs = () => Math.round(S.data.ref.t[S.data.ref.t.length - 1] * 100);
+
+  function setT(t) {
+    if (!S.data) return;
+    const T = S.data.ref.t[S.data.ref.t.length - 1];
+    S.t = Math.min(Math.max(t, 0), T);
+    // forget what was shown once and has since been removed (the big view's copy); keep what is not in the page yet
+    const alive = (o, node) => { if (node.isConnected) o.seen = true; return node.isConnected || !o.seen; };
+    S.layers = S.layers.filter((l) => alive(l, l.g));
+    S.bars = S.bars.filter((b) => alive(b, b.box));
+    const st = state(S.data, S.t);
+    for (const l of S.layers) paint(l, st);
+    const rows = readout(S.data, S.t);
+    for (const b of S.bars) {
+      b.range.value = Math.round(S.t * 100);
+      b.time.textContent = `${fmtT(S.t)} / ${fmtT(T)} 秒`;
+      b.read.replaceChildren(...rows.map((r) => {
+        const d = document.createElement("div");
+        d.className = "scrubrow";
+        const sw = document.createElement("span");
+        sw.className = "sw";
+        sw.style.background = r.color;
+        const b1 = document.createElement("b");
+        b1.textContent = r.label;
+        const sp = document.createElement("span");
+        sp.textContent = `　${r.dist}　${r.text}`;
+        d.append(sw, b1, sp);
+        return d;
+      }));
+    }
+  }
+
+  function stop() {
+    cancelAnimationFrame(S.raf);
+    S.raf = 0;
+    for (const b of S.bars) b.play.textContent = "▶ 再生";
+  }
+  function play() {
+    if (S.raf) return stop();
+    const T = S.data.ref.t[S.data.ref.t.length - 1];
+    if (S.t >= T) S.t = 0;
+    let last = null;
+    const step = (now) => {
+      if (last != null) setT(S.t + (now - last) / 1000);
+      last = now;
+      if (S.t >= T) return stop();
+      S.raf = requestAnimationFrame(step);
+    };
+    for (const b of S.bars) b.play.textContent = "⏸ 一時停止";
+    S.raf = requestAnimationFrame(step);
+  }
+
+  /** A seek bar element. Every bar made is kept in step with the others (the one above the pages and the one in the big view). */
+  function makeBar() {
+    const box = document.createElement("div");
+    box.className = "scrubbar";
+    const top = document.createElement("div");
+    top.className = "row";
+    const mkBtn = (text) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; return b; };
+    const play_ = mkBtn(S.raf ? "⏸ 一時停止" : "▶ 再生"), back = mkBtn("−0.1"), fwd = mkBtn("+0.1");
+    const range = document.createElement("input");
+    range.type = "range"; range.min = 0; range.max = maxCs(); range.step = 1; range.value = Math.round(S.t * 100);
+    range.setAttribute("aria-label", "周内の時間");
+    range.style.flex = "1";
+    range.style.minWidth = "8em";
+    const time = document.createElement("span");
+    time.className = "dim";
+    time.style.minWidth = "9em";
+    top.append(play_, back, range, fwd, time);
+    const read = document.createElement("div");
+    read.className = "scrubread";
+    box.append(top, read);
+    range.oninput = () => { stop(); setT(Number(range.value) / 100); };
+    back.onclick = () => { stop(); setT(S.t - 0.1); };
+    fwd.onclick = () => { stop(); setT(S.t + 0.1); };
+    play_.onclick = play;
+    S.bars.push({ box, range, time, read, play: play_ });
+    setT(S.t);
+    return box;
+  }
+
+  /** A new analysis: forget the old layers and bars. data = the "scrub" of the analysis result, or null (no bar). */
+  function reset(data) {
+    stop();
+    S.data = data && data.ref && data.ref.t && data.ref.t.length > 1 ? data : null;
+    S.t = 0;
+    S.layers = [];
+    S.bars = [];
+  }
+
+  const api = { reset, attachPage, makeBar, setT, active: () => !!S.data, at, state, positions, readout };
+  if (typeof window !== "undefined") window.RideScrub = api;
+})();

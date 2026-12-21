@@ -6,7 +6,7 @@ import {
   ALL_FORMATS, AudioBufferSink, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, QUALITY_HIGH,
   getFirstEncodableVideoCodec,
 } from "./vendor/mediabunny.min.mjs?v=__BUILD__";
-import { Telemetry, defaultLap, fmtLap, syncByEngineSound, toMono16k } from "./videolib.js?v=__BUILD__";
+import { Telemetry, defaultLap, fmtLap, lapForBar, lapTimeAtVideo, syncByEngineSound, toMono16k, videoTimeAtLap } from "./videolib.js?v=__BUILD__";
 import { Overlay } from "./videodraw.js?v=__BUILD__";
 
 const BUILD = "__BUILD__";
@@ -255,7 +255,29 @@ function syncControls() {
   $("playBtn").textContent = vid.paused ? "▶ 再生" : "⏸ 一時停止";
   if (document.activeElement !== $("seek") && dur) $("seek").value = Math.round(vid.currentTime / dur * 1000);
   $("timeText").textContent = `${fmtT(vid.currentTime)} / ${fmtT(dur)}`;
+  syncLapBar();
 }
+// the same position as time within the lap (0 = the lap's start): the bar follows the picked lap, or the lap the video is in
+function barLap() {
+  return S.tel && S.info ? lapForBar(S.tel.laps, $("lapSel").value, S.offset, $("pv").currentTime) : null;
+}
+function syncLapBar() {
+  const lap = barLap(), bar = $("lapSeek");
+  if (!lap) { bar.disabled = true; $("lapTimeText").textContent = "この位置は周の外です"; return; }
+  const len = lap.end - lap.start, t = lapTimeAtVideo(lap, S.offset, $("pv").currentTime);
+  bar.disabled = false;
+  bar.max = Math.round(len * 100);
+  if (document.activeElement !== bar) bar.value = Math.round(Math.min(Math.max(t, 0), len) * 100);
+  $("lapTimeText").textContent = t < 0 || t > len
+    ? `周 ${lap.no}　周の外（${t < 0 ? "スタート前" : "ゴール後"}）`
+    : `周 ${lap.no}　${t.toFixed(2)} / ${len.toFixed(2)} 秒`;
+}
+$("lapSeek").oninput = () => {
+  const lap = barLap(), vid = $("pv");
+  if (!lap || !vid.duration) return;
+  // a lap only partly in the video: the bar goes to the nearest moment the video has
+  vid.currentTime = Math.min(Math.max(videoTimeAtLap(lap, S.offset, Number($("lapSeek").value) / 100), 0), vid.duration);
+};
 $("playBtn").onclick = () => { const v = $("pv"); v.paused ? v.play() : v.pause(); };
 $("seek").oninput = () => { const v = $("pv"); if (v.duration) v.currentTime = $("seek").value / 1000 * v.duration; };
 function startPreview() {

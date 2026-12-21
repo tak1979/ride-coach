@@ -18,7 +18,7 @@ from .geo import lateral_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate, reason_text
 from .loader import load_text
 from .courses import numbering_text
-from .report import (LEAN_G, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
+from .report import (CMP_COLOR, LEAN_G, REF_COLOR, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
                      render_pngs, sector_time_gaps, sector_top_speeds)
 
 
@@ -286,6 +286,42 @@ def summary_text(df, laps, vehicle, rider, main, cmp_desc, ref=None, cmp=None, t
     return "\n".join(out)
 
 
+def _series(values, digits):
+    """A list for JSON: rounded, None where there is no number (JSON has no NaN)."""
+    if values is None:
+        return None
+    a = np.asarray(values, dtype=float)
+    return [round(float(v), digits) if np.isfinite(v) else None for v in a]
+
+
+def _rpm_of(ch):
+    """The lap's rpm per row (None when the log has no rpm)."""
+    src = ch.get("src")
+    if src is None:
+        return None
+    df, i0, i1, _ = src
+    if "rpm" not in df or not df.rpm.iloc[i0:i1 + 1].notna().any():
+        return None
+    return df.rpm.values[i0:i1 + 1]
+
+
+def _scrub_lap(ch):
+    return {"t": _series(ch["t"], 3), "s": _series(ch["s"], 1), "x": _series(ch["x"], 1), "y": _series(ch["y"], 1),
+            "speed": _series(ch["speed"], 1), "rpm": _series(_rpm_of(ch), 0), "throttle": _series(ch.get("throttle"), 0),
+            "ay": _series(ch.get("ay"), 2), "ax": _series(ch.get("ax"), 2), "len": round(float(ch["s"][-1]), 1)}
+
+
+def scrub_data(ref, cmp, ref_label, cmp_label, boxes):
+    """What the page's seek bar needs: the analysed lap (and the comparison lap) by lap time, and where each
+    graph sits on each page. The bar runs over the time within the lap, 0 .. the lap's length in seconds; the
+    comparison lap is read at the same lap time, and drawn on the distance axes at its own distance scaled to
+    the analysed lap's length (as the graphs draw it)."""
+    return {"ref": {**_scrub_lap(ref), "label": ref_label},
+            "cmp": {**_scrub_lap(cmp), "label": cmp_label} if cmp is not None else None,
+            "colors": {"ref": REF_COLOR, "cmp": CMP_COLOR},
+            "pages": boxes}
+
+
 def analyze(csv_text, options_json):
     """Run one analysis.
 
@@ -342,7 +378,8 @@ def analyze(csv_text, options_json):
     if fmt not in ("png", "svg"):
         raise ValueError(f"image_format: {fmt}")
     kw["vehicles"] = (vehicle.get("name"), tinfo["vehicle"].get("name") if tinfo else None)
-    pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, **kw)
+    boxes = []
+    pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, scrub_out=boxes, **kw)
     pdf_b64 = None
     if o.get("pdf"):
         with tempfile.TemporaryDirectory() as d:
@@ -350,12 +387,16 @@ def analyze(csv_text, options_json):
             build_report(df, laps, p, title, lang, compare_no, origin, **kw)
             pdf_b64 = base64.b64encode(p.read_bytes()).decode()
     ref = cmp = None
+    scrub = None
     if main is not None:
-        _, ref, _, cmp, _ = pick_channels(TEXT[lang], df, laps, compare_no, origin,
-                                          **{k: v for k, v in kw.items() if k != "vehicles"})
+        _, ref, ref_label, cmp, cmp_label = pick_channels(TEXT[lang], df, laps, compare_no, origin,
+                                                          **{k: v for k, v in kw.items() if k != "vehicles"})
+        if fmt == "svg":
+            scrub = scrub_data(ref, cmp, ref_label, cmp_label, boxes)
     return json.dumps({
         "pages": [base64.b64encode(b).decode() for b in pages],
         "image_format": fmt,
+        "scrub": scrub,
         "pdf": pdf_b64,
         "text": summary_text(df, laps, vehicle, rider, main, cmp_desc, ref, cmp, tinfo),
         "main_no": main["no"] if main else None,

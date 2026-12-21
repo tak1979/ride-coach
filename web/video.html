@@ -93,6 +93,12 @@
       <input id="seek" type="range" min="0" max="1000" value="0" style="flex:1" aria-label="再生位置">
       <span id="timeText" class="dim" style="min-width:7.5em;text-align:right"></span>
     </div>
+    <div class="row" style="margin-top:8px;align-items:center">
+      <span class="dim" style="min-width:5.5em;text-align:center">周内の時間</span>
+      <input id="lapSeek" type="range" min="0" max="1000" value="0" style="flex:1" aria-label="周内の時間（周のスタートからの時間）" disabled>
+      <span id="lapTimeText" class="dim" style="min-width:11em;text-align:right"></span>
+    </div>
+    <div class="dim" style="margin-top:4px">上のバーは動画の位置、下のバーは周のスタートからの時間です。どちらを動かしても連動します（4. で選んだ周。「動画の全部」のときは、いま動画が映している周）。</div>
     <div class="dim" style="margin-top:6px">再生して、エンジン音と回転計の針が合っているか確かめます。
       <b>音より針が遅れていたら「先へ」、先に動いてしまうなら「戻す」</b>を押してください。</div>
     <div class="row" style="margin-top:8px">

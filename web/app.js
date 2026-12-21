@@ -426,8 +426,15 @@ async function runAnalysis(withPdf) {
 function showResult(res) {
   const box = $("pages");
   box.innerHTML = "";
+  // the seek bar (lap time) over the SVG pages; no bar for a PNG page set or a log with no lap
+  RideScrub.reset(res.image_format === "svg" ? res.scrub : null);
+  const host = $("scrubHost");
+  host.querySelectorAll(".scrubbar").forEach((b) => b.remove());
+  host.hidden = !RideScrub.active();
+  if (RideScrub.active()) host.appendChild(RideScrub.makeBar());
   res.pages.forEach((b64, i) => {
     const page = document.createElement("div");
+    page.dataset.idx = i;
     page.className = "page";
     page.setAttribute("role", "img");
     page.setAttribute("aria-label", `レポート ${i + 1} ページ`);
@@ -438,7 +445,8 @@ function showResult(res) {
       const svg = doc.documentElement;
       svg.removeAttribute("width");
       svg.removeAttribute("height");
-      page.appendChild(document.importNode(svg, true));
+      const shown = page.appendChild(document.importNode(svg, true));
+      RideScrub.attachPage(shown, i);
     } else {
       const img = document.createElement("img");
       img.src = "data:image/png;base64," + b64;
@@ -454,7 +462,15 @@ function showResult(res) {
 }
 function openViewer(page) {
   const box = $("viewerBody");
-  box.replaceChildren(page.firstChild.cloneNode(true));
+  const copy = page.firstChild.cloneNode(true);
+  copy.querySelectorAll(".scrub-layer").forEach((g) => g.remove());   // the copy gets its own layer, kept in step by RideScrub
+  box.replaceChildren(copy);
+  const bar = $("viewerBar");
+  bar.replaceChildren();
+  if (RideScrub.active()) {
+    RideScrub.attachPage(copy, Number(page.dataset.idx));
+    bar.appendChild(RideScrub.makeBar());
+  }
   $("viewer").style.display = "block";
 }
 

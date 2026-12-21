@@ -266,6 +266,18 @@ export function defaultLap(lapsInVideo) {
   return part.length ? part.reduce((a, b) => (b.covered > a.covered ? b : a)) : null;
 }
 
+// ---- time within a lap <-> time in the video. Log time = video time + offset (the same rule as lapsInVideo).
+export const lapTimeAtVideo = (lap, offset, videoT) => videoT + offset - lap.start;
+export const videoTimeAtLap = (lap, offset, lapT) => lap.start + lapT - offset;
+
+/** The lap the in-lap bar follows: the lap picked for export; with "all" (no lap picked), the lap the video is in
+ *  right now, else null. `laps` are Telemetry laps ({no, start, end, ...}); `sel` is the picker's value. */
+export function lapForBar(laps, sel, offset, videoT) {
+  if (sel !== "all" && sel != null) return laps.find((l) => String(l.no) === String(sel)) || null;
+  const T = videoT + offset;
+  return laps.find((l) => T >= l.start && T < l.end) || null;
+}
+
 export const fmtLap = (s, dec = 3) => {
   if (s == null || !Number.isFinite(s)) return "-";
   const m = Math.floor(s / 60);

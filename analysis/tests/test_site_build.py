@@ -20,6 +20,7 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     for name in ("video.html", "video.js", "videolib.js", "videodraw.js", "analytics.js", "vendor/mediabunny.min.mjs",
                  "vendor/LICENSE-mediabunny.txt", "ride_report/video.py"):  # the video page
         assert (out / name).exists(), name
+    assert (out / "scrub.js").exists()  # the seek bar on the analysis page
     for name in ("index.html", "app.js", "sw.js", "video.html", "video.js"):  # build stamp filled in everywhere
         assert "__BUILD__" not in (out / name).read_text(encoding="utf-8"), name
     files = json.loads((out / "pyfiles.json").read_text())
@@ -45,7 +46,7 @@ def test_page_uses_no_other_hosts():
     """External addresses the page may use: the Pyodide CDN, and GoatCounter (counts only, web/analytics.js)."""
     import re
     text = "".join((REPO / "web" / n).read_text(encoding="utf-8")
-                   for n in ("index.html", "app.js", "video.html", "video.js", "videolib.js", "videodraw.js"))
+                   for n in ("index.html", "app.js", "video.html", "video.js", "videolib.js", "videodraw.js", "scrub.js"))
     hosts = set(re.findall(r"https?://([a-z0-9.-]+)", text))
     assert hosts <= {"cdn.jsdelivr.net"}, hosts
     # analytics.js: the official count.js with an SRI hash, and the site code kept in one place (empty = off)

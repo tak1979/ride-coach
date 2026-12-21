@@ -60,7 +60,18 @@
   #viewer { position:fixed; inset:0; background:#000e; overflow:auto; display:none; z-index:10; touch-action:pan-x pan-y pinch-zoom; }
   #viewerBody { width:200vw; background:#fff; }
   #viewerBody svg, #viewerBody img { width:100%; height:auto; display:block; }
-  #viewer button { position:fixed; top:8px; right:8px; z-index:11; }
+  #viewer > button { position:fixed; top:8px; right:8px; z-index:11; }
+  /* seek bar (lap time): stuck to the top while the pages scroll; in the big view, fixed at the bottom */
+  .scrubbar { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px; }
+  #scrubHost { display:contents; }   /* so the bar sticks while the whole result (the pages below) scrolls */
+  #scrubHost[hidden] { display:none; }
+  #scrubHost .scrubbar { position:sticky; top:0; z-index:5; margin:6px 0 10px; box-shadow:0 4px 8px #0008; }
+  .scrubbar button { min-height:40px; padding:6px 10px; }
+  .scrubbar input[type=range] { accent-color:var(--acc); height:32px; }
+  .scrubread { margin-top:6px; font-size:.82rem; line-height:1.5; }
+  .scrubrow .sw { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  #viewerBar { position:fixed; left:0; right:0; bottom:0; z-index:11; }
+  #viewerBar .scrubbar { border-radius:0; border-width:1px 0 0; }
   progress { width:100%; }
 </style>
 </head>
@@ -117,6 +128,9 @@
     <div class="row" style="margin-bottom:8px">
       <button id="pdfBtn">PDF を保存</button>
     </div>
+    <div id="scrubHost" hidden>
+      <div class="dim">下のバーを動かすと、周のスタートからの時間に合わせて各ページに縦線・点が出て、その時刻の値が見られます（点線・白い点＝比較周を同じ周内の時間で）。</div>
+    </div>
     <div id="pages" class="pages"></div>
     <div class="dim">画像をタップすると大きく見られます。</div>
   </section>
@@ -140,9 +154,10 @@
   </section>
   <div id="buildInfo" class="dim" style="text-align:center"></div>
 </main>
-<div id="viewer"><button id="viewerClose">閉じる</button><div id="viewerBody"></div></div>
+<div id="viewer"><button id="viewerClose">閉じる</button><div id="viewerBody"></div><div id="viewerBar"></div></div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
 <script src="analytics.js?v=__BUILD__"></script>
+<script src="scrub.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
 </body>
 </html>

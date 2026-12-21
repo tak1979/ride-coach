@@ -612,6 +612,7 @@ def _page_map(pdf, T, ch, label, cmp=None, cmp_label=None, corners=None, no=1):
     ax.plot([sx, sx + 100], [sy, sy], color=INK, lw=2)
     ax.text(sx + 50, sy + ext * 0.012, T["scale"], ha="center", va="bottom", fontsize=8, color=INK)
     ax.apply_aspect()
+    _scrub(fig, ax, "map")
     pos = ax.get_position()  # colourbar right under the drawn course
     cax = fig.add_axes([pos.x0 + pos.width * 0.2, max(0.07, pos.y0 - 0.035), pos.width * 0.6, 0.018])
     cb = fig.colorbar(lc, cax=cax, orientation="horizontal")
@@ -716,6 +717,8 @@ def _page_speed(pdf, T, ref, ref_label, cmp=None, cmp_label=None, corners=None, 
         x.tick_params(labelbottom=False)
     axes[-1].set_xlabel(T["dist"])
     axes[0].set_xlim(0, ref["s"][-1])
+    for x in axes:
+        _scrub(fig, x, "dist", off=0.0)
     _note(fig, T["speed_note"])
     pdf.savefig(fig)
     plt.close(fig)
@@ -757,6 +760,7 @@ def _page_gg_laptimes(pdf, T, ch, laps, no=3):
     a.set_xlabel(T["lat_axis"])
     a.set_ylabel(T["long_axis"], fontsize=9, labelpad=12)
     a.set_title(T["gg"], loc="left", weight="bold")
+    _scrub(fig, a, "gg")
     cax = fig.add_axes([0.13, 0.105, 0.28, 0.016])
     cb = fig.colorbar(sc, cax=cax, orientation="horizontal")
     cb.set_label(T["speed_kmh"], fontsize=8.5, labelpad=6)
@@ -882,6 +886,8 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
     th.tick_params(labelbottom=False)
     g.set_xlabel(T["dist"])
     th.set_xlim(0, ref["s"][-1])
+    _scrub(fig, th, "dist", off=0.0)
+    _scrub(fig, g, "dist", off=0.0)
     _note(fig, T["tg_note"].format(g=LEAN_G))
     pdf.savefig(fig)
     plt.close(fig)
@@ -1116,6 +1122,9 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         axx.tick_params(labelbottom=False)
     rr.set_xlabel(T["cz_x"], fontsize=8.5)
     sp.set_xlim(-back, ahead)
+    _scrub(fig, ax, "map")
+    for axx in axs:
+        _scrub(fig, axx, "dist", off=float(s0))   # x = distance from the slowest point
     if not has_th:
         th.text(0.5, 0.5, "-", transform=th.transAxes, ha="center", va="center", color=MUTE)
     else:
@@ -1174,6 +1183,29 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     plt.close(fig)
 
 
+def _scrub(fig, ax, kind, **info):
+    """Mark an axes for the seek bar on the web page. The page draws a cursor over it at the lap time the bar is at:
+    kind "dist" = x is a distance (off = metres subtracted from the lap distance), "map" = x/y are the lap's metres,
+    "gg" = x lateral G, y longitudinal G. Only the SVG pages carry this (see _scrub_boxes)."""
+    if not hasattr(fig, "_scrub"):
+        fig._scrub = []
+    fig._scrub.append((ax, {"kind": kind, **info}))
+
+
+def _scrub_boxes(fig):
+    """The marked axes of a finished page: box in SVG units (matplotlib writes the SVG in points, y down) and the
+    data limits, enough for the page to turn a data value into a position."""
+    w, h = fig.get_figwidth() * 72, fig.get_figheight() * 72
+    out = []
+    for ax, info in getattr(fig, "_scrub", []):
+        ax.apply_aspect()
+        p = ax.get_position()
+        xl, yl = ax.get_xlim(), ax.get_ylim()
+        out.append({**info, "bbox": [round(p.x0 * w, 2), round((1 - p.y1) * h, 2), round(p.x1 * w, 2), round((1 - p.y0) * h, 2)],
+                    "xlim": [float(xl[0]), float(xl[1])], "ylim": [float(yl[0]), float(yl[1])]})
+    return out
+
+
 class PngSink:
     """Stands in for PdfPages: keeps every page as image bytes (used by the browser version).
 
@@ -1184,8 +1216,10 @@ class PngSink:
         self.dpi = dpi
         self.fmt = fmt
         self.pages = []
+        self.scrub = []   # per page: where its graphs sit in the SVG (see _scrub), for the seek bar
 
     def savefig(self, fig):
+        self.scrub.append(_scrub_boxes(fig) if self.fmt == "svg" else [])
         buf = io.BytesIO()
         # SVG: write text as <text> for the browser to draw with its own fonts. Turning glyphs into
         # paths left every label empty on iPhone (Pyodide), while lines and the PDF were fine.
@@ -1493,7 +1527,10 @@ def build_report(df, laps, out_path, title, lang="ja", compare_no=None, origin=N
         _build(pdf, df, laps, title, lang, compare_no, origin, **kw)
 
 
-def render_pngs(df, laps, title, lang="ja", compare_no=None, origin=None, dpi=110, fmt="png", **kw):
+def render_pngs(df, laps, title, lang="ja", compare_no=None, origin=None, dpi=110, fmt="png", scrub_out=None, **kw):
+    """scrub_out: a list to fill with, per page, the graph boxes for the seek bar (SVG only; see _scrub)."""
     sink = PngSink(dpi, fmt)
     _build(sink, df, laps, title, lang, compare_no, origin, **kw)
+    if scrub_out is not None:
+        scrub_out.extend(sink.scrub)
     return sink.pages

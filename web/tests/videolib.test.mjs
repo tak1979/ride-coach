@@ -1,7 +1,7 @@
 // node --test web/tests
 import test from "node:test";
 import assert from "node:assert/strict";
-import { syncByEngineSound, toMono16k, Telemetry, defaultLap, fmtLap, SYNC_RATE } from "../videolib.js";
+import { syncByEngineSound, toMono16k, Telemetry, defaultLap, fmtLap, lapForBar, lapTimeAtVideo, videoTimeAtLap, SYNC_RATE } from "../videolib.js";
 
 // a made-up ride: 50 Hz rows from log time 100 s, the rpm rises and falls like laps
 function makeLog(seconds = 150, t0 = 100) {
@@ -139,6 +139,24 @@ test("the lap offered first is the fastest valid one that fits in the video, els
   assert.equal(defaultLap(tel.lapsInVideo(60, 5)).no, 2);          // laps 1 and 2 fit; 2 is faster
   assert.equal(defaultLap(tel.lapsInVideo(25, 15)).no, 1);         // video 15..40: lap 1 mostly (15 s) vs lap 2 (10 s); none fits whole
   assert.equal(defaultLap(tel.lapsInVideo(5, 200)), null);         // video outside every lap
+});
+
+test("time within a lap <-> video time: log time = video time + offset, 0 at the lap's start", () => {
+  const tel = new Telemetry(makeData());
+  const lap2 = tel.laps[1];                                          // log 30 .. 49.7
+  assert.ok(Math.abs(lapTimeAtVideo(lap2, 5, 27) - 2) < 1e-9);       // video 27 s = log 32 s = 2 s into lap 2
+  assert.ok(Math.abs(videoTimeAtLap(lap2, 5, 2) - 27) < 1e-9);
+  assert.ok(lapTimeAtVideo(lap2, 5, 20) < 0);                        // before the lap's start
+  for (const t of [0, 3.3, 19.7]) assert.ok(Math.abs(lapTimeAtVideo(lap2, -2.5, videoTimeAtLap(lap2, -2.5, t)) - t) < 1e-9);
+});
+
+test("the lap the in-lap bar follows: the picked lap, else the lap the video is in", () => {
+  const tel = new Telemetry(makeData());
+  assert.equal(lapForBar(tel.laps, "2", 5, 0).no, 2);                // picked: wherever the video is
+  assert.equal(lapForBar(tel.laps, 1, 5, 99).no, 1);
+  assert.equal(lapForBar(tel.laps, "all", 5, 27).no, 2);             // video 27 s = log 32 s
+  assert.equal(lapForBar(tel.laps, "all", 5, 100), null);            // outside every lap
+  assert.equal(lapForBar(tel.laps, "9", 5, 27), null);               // a lap that does not exist
 });
 
 test("lap times are written m:ss.mmm", () => {
