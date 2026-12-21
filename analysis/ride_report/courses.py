@@ -201,6 +201,43 @@ def name_corners(ch, corners):
     return labels
 
 
+def missing_registered(ch, labels):
+    """Registered corners of the matched course that the speed minima did not name: [(index, label)].
+
+    A corner is where the lap passes it (within the course's match distance), at the slowest sample within 25 m
+    along the lap of that place. Corners the lap does not pass (a partial lap) are left out."""
+    course = ch.get("course")
+    if course is None or ch.get("origin") is None or len(ch["x"]) < 5:
+        return []
+    have = set(labels)
+    todo = [c for c in _usable(course) if c["label"] not in have]
+    if not todo:
+        return []
+    tol = float(course.get("match_m", MATCH_M))
+    lap = lap_of(course)
+    out = []
+    if lap is not None and ch.get("lat") is not None and all("s_m" in c for c in todo):
+        along = lap.project(np.asarray(ch["lat"], dtype=float), np.asarray(ch["lon"], dtype=float))["s_m"]
+        for c in todo:
+            d = np.abs(along - c["s_m"])
+            d = np.minimum(d, lap.length - d)
+            i0 = int(np.argmin(d))
+            if d[i0] <= tol:
+                out.append((i0, c["label"]))
+    else:
+        xy = {label: (x, y) for label, x, y in course_corners_xy(course, ch["origin"])}
+        for c in todo:
+            d = np.hypot(ch["x"] - xy[c["label"]][0], ch["y"] - xy[c["label"]][1])
+            i0 = int(np.argmin(d))
+            if d[i0] <= tol:
+                out.append((i0, c["label"]))
+    found = []
+    for i0, label in out:
+        idx = np.flatnonzero(np.abs(ch["s"] - ch["s"][i0]) <= 25.0)
+        found.append((int(idx[np.argmin(ch["speed"][idx])]), label))
+    return found
+
+
 def numbering_text(ch):
     """One sentence for the report about what the corner names mean, or None without a matched course."""
     course = ch.get("course")

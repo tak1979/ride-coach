@@ -167,11 +167,13 @@ def lap_through(course, labels, origin, noise=(8.0, -6.0)):
 def test_detected_corners_take_the_registered_numbers_by_distance():
     origin = (35.9732437, 139.5252938)
     ch = lap_through(OKEGAWA, ["2", "6", "9"], origin)
-    assert report.corner_labels(report.find_corners(ch)) == ["2", "6", "9"]
+    labs = report.corner_labels(report.find_corners(ch))
+    assert {"2", "6", "9"} <= set(labs) and len(set(labs)) == len(labs)   # the straight legs also pass other corners
     ch2 = dict(ch, x=ch["x"] + 300, y=ch["y"] + 300)           # far from every registered corner
     assert set(report.corner_labels(report.find_corners(ch2))) == {"?"}
     t = lap_through(TOMIN, ["C1", "C2", "C4"], (36.1123065, 140.319921))
-    assert report.corner_labels(report.find_corners(t)) == ["C1", "C2", "C4"]
+    tl = report.corner_labels(report.find_corners(t))
+    assert {"C1", "C2", "C4"} <= set(tl) and len(set(tl)) == len(tl)
 
 
 def test_without_a_known_course_corners_are_numbered_in_riding_order():
@@ -203,3 +205,24 @@ def test_video_data_carries_the_course_corners_in_the_gps_frame():
     assert c["short"] == "桶川" and [k["label"] for k in c["corners"]] == [str(n) for n in range(1, 11)]
     gx, gy = np.array(d["gps"]["x"]), np.array(d["gps"]["y"])
     assert all(abs(k["x"] - gx[0]) < 400 and abs(k["y"] - gy[0]) < 400 for k in c["corners"])
+
+
+def test_every_registered_corner_the_lap_passes_gets_an_entry_even_without_a_speed_dip():
+    origin = (35.9732437, 139.5252938)
+    ch = lap_through(OKEGAWA, ["2", "6", "9"], origin)
+    flat = dict(ch, speed=np.full(len(ch["x"]), 60.0))            # nothing bottoms out: the dips are all gone
+    cs = report.find_corners(flat)
+    labs = report.corner_labels(cs)
+    assert {"2", "6", "9"} <= set(labs) and len(set(labs)) == len(labs)   # the corners it passes, each once
+    assert [c[1] for c in cs] == sorted(c[1] for c in cs)                 # in riding order
+    rows = report.corner_rows(flat, corners=cs)                           # so they get table rows and pages
+    assert [r["label"] for r in rows] == labs
+    dipped = report.corner_labels(report.find_corners(ch))                # a corner already found is not added twice
+    assert len(set(dipped)) == len(dipped) and {"2", "6", "9"} <= set(dipped)
+
+
+def test_a_whole_lap_on_shiraito_lists_all_eleven_corners():
+    ch, idx, labs = channels_through(SHIRAITO, [k["label"] for k in SHIRAITO["corners"]])
+    ch["t"] = ch["s"] / 15.0
+    cs = report.find_corners(ch)
+    assert sorted(report.corner_labels(cs), key=int) == [str(n) for n in range(1, 12)]

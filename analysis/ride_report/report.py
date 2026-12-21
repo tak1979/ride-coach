@@ -18,7 +18,7 @@ from matplotlib.legend_handler import HandlerTuple  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
-from .courses import find_course, name_corners, numbering_text  # noqa: E402
+from .courses import find_course, missing_registered, name_corners, numbering_text  # noqa: E402
 from .geo import lateral_g, long_g, samples_for, smooth, to_xy  # noqa: E402
 from .laps import REASONS, best_lap, compare_lap, fmt_time, reason_text  # noqa: E402
 from . import textmetrics  # noqa: E402
@@ -277,6 +277,18 @@ def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
             continue
         out.append((i, float(s[i]), float(ch["speed"][max(0, i - 3):i + 4].min())))
     out.labels = name_corners(ch, out)
+    # every registered corner of a known course gets its own entry (and page), also where the speed does not
+    # bottom out (a fast corner, or a bend taken flat): placed at the slowest point around where the lap passes it
+    extra = missing_registered(ch, out.labels)
+    if extra:
+        items = list(zip(out, out.labels))
+        taken = {c[0] for c in out}
+        for i, label in extra:
+            if i not in taken:
+                items.append(((i, float(s[i]), float(ch["speed"][max(0, i - 3):i + 4].min())), label))
+        items.sort(key=lambda it: it[0][1])
+        out, labels = Corners(it[0] for it in items), [it[1] for it in items]
+        out.labels = labels
     return out
 
 
@@ -875,7 +887,7 @@ def _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows, no=3
     plt.close(fig)
 
 
-MAX_CORNER_PAGES = 12
+MAX_CORNER_PAGES = 24
 # landmark -> (row key, marker, marker size, legend text key)
 MARKS = [("off_s", "v", 9, "mk_off"), ("lean_s", "s", 8, "mk_lean"), ("peak_s", "o", 8, "mk_peak"),
          ("in_s", "*", 13, "mk_in"), ("on_s", "D", 7.5, "mk_on"), ("add_s", "P", 9, "mk_add")]
