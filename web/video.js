@@ -121,6 +121,27 @@ async function buildTelemetry() {
 }
 
 // ---------------------------------------------------------------- 2. the video
+// When the video was shot, from the file's own tags: an iPhone writes the local time with its offset
+// (com.apple.quicktime.creationdate, "2026-11-01T10:23:45+0900"); other cameras only the creation time in UTC.
+// Falls back to the file's last-modified time (an upload or a copy can change that).
+async function shotTime(input, file) {
+  try {
+    const tags = await input.getMetadataTags();
+    const local = tags.raw && tags.raw["com.apple.quicktime.creationdate"];
+    const m = typeof local === "string" && local.match(/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)/);
+    if (m && tags.date instanceof Date && tags.date.getUTCFullYear() >= 2000) {
+      // show the clock reading the phone wrote (its own time zone), not the viewer's
+      return { date: new Date(+m[1], +m[2] - 1, +m[3]), text: `${m[1]}/${m[2]}/${m[3]} ${m[4]}:${m[5]}:${m[6]}`, from: "iPhone の撮影情報", utc: tags.date };
+    }
+    const t = tags.date instanceof Date ? tags.date : tags.creationTime;
+    if (t instanceof Date && t.getUTCFullYear() >= 2000) {
+      const text = t.toLocaleString("ja-JP", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      return { date: t, text, from: "動画の作成時刻", utc: t };
+    }
+  } catch { /* no tags: use the file's time */ }
+  return null;
+}
+
 async function openVideo(file) {
   S.file = file;
   $("syncBox").hidden = true; $("outBox").hidden = true;
@@ -140,10 +161,12 @@ async function openVideo(file) {
     if (!canDecode) {
       throw new Error(`この動画の形式（${vt.codec}）を、このブラウザでは読めません。Chrome か Edge の最新版で開いてください（H.265 の動画は、パソコンによっては読めません）`);
     }
-    $("videoMsg").textContent = `${vt.displayWidth}×${vt.displayHeight} / ${fmtLap(dur, 1)} / ${vt.codec}`;
+    const shot = await shotTime(input, file);
+    $("videoMsg").textContent = `${vt.displayWidth}×${vt.displayHeight} / ${fmtLap(dur, 1)} / ${vt.codec}`
+      + (shot ? ` / 撮影 ${shot.text}（${shot.from}）` : "");
     S.url = URL.createObjectURL(file);
     $("pv").src = S.url;
-    $("dateText").value = new Date(file.lastModified).toLocaleDateString("ja-JP", { year: "numeric", month: "2-digit", day: "2-digit" });
+    $("dateText").value = (shot ? shot.date : new Date(file.lastModified)).toLocaleDateString("ja-JP", { year: "numeric", month: "2-digit", day: "2-digit" });
     $("riderText").value = S.rider?.name && S.rider.name !== "neil" ? S.rider.name : "";
     $("audioStart").value = "0";
     $("syncBox").hidden = false;
