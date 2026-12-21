@@ -201,11 +201,11 @@ def name_corners(ch, corners):
     return labels
 
 
-def missing_registered(ch, labels):
+def missing_registered(ch, labels, taken=()):
     """Registered corners of the matched course that the speed minima did not name: [(index, label)].
 
     A corner is where the lap passes it (within the course's match distance), at the slowest sample within 25 m
-    along the lap of that place. Corners the lap does not pass (a partial lap) are left out."""
+    along the lap of that place (`taken`: sample indexes that already belong to a found corner). Corners the lap does not pass (a partial lap) are left out."""
     course = ch.get("course")
     if course is None or ch.get("origin") is None or len(ch["x"]) < 5:
         return []
@@ -231,10 +231,22 @@ def missing_registered(ch, labels):
             i0 = int(np.argmin(d))
             if d[i0] <= tol:
                 out.append((i0, c["label"]))
-    found = []
-    for i0, label in out:
-        idx = np.flatnonzero(np.abs(ch["s"] - ch["s"][i0]) <= 25.0)
-        found.append((int(idx[np.argmin(ch["speed"][idx])]), label))
+    # the slowest sample around the place, within 25 m but never past half the way to the next registered corner
+    # (corners 30 m apart, as on a small course, must not pick the same sample); samples already used are skipped
+    all_s = sorted(c["s_m"] for c in course["corners"] if c.get("usable", True) and "s_m" in c) if lap is not None else []
+    by_label = {c["label"]: c for c in todo}
+    found, used = [], set(taken)
+    for i0, label in sorted(out, key=lambda o: ch["s"][o[0]]):
+        reach = 25.0
+        c = by_label[label]
+        if "s_m" in c and len(all_s) > 1:
+            gaps = [abs(c["s_m"] - o) for o in all_s if o != c["s_m"]]
+            gaps += [lap.length - g for g in gaps]
+            reach = min(reach, 0.45 * min(g for g in gaps if g > 0))
+        idx = [j for j in np.flatnonzero(np.abs(ch["s"] - ch["s"][i0]) <= reach) if j not in used]
+        i = int(idx[int(np.argmin(ch["speed"][idx]))]) if idx else i0
+        used.add(i)
+        found.append((i, label))
     return found
 
 

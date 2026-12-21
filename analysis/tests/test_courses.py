@@ -226,3 +226,18 @@ def test_a_whole_lap_on_shiraito_lists_all_eleven_corners():
     ch["t"] = ch["s"] / 15.0
     cs = report.find_corners(ch)
     assert sorted(report.corner_labels(cs), key=int) == [str(n) for n in range(1, 12)]
+
+
+def test_shiraito_keeps_all_eleven_corners_with_dips_off_the_registered_spots():
+    # corners as close as 33 m, a dip 16 m wide at each, and the dips up to 10 m (+ noise) off the registered positions
+    for shift in (0, 10, -10):
+        for seed in range(3):
+            rng = np.random.default_rng(seed)
+            ch, _, _ = channels_through(SHIRAITO, [k["label"] for k in SHIRAITO["corners"]])
+            s, speed = ch["s"], np.full(len(ch["s"]), 60.0)
+            for k in SHIRAITO["corners"]:
+                speed -= 30 * np.exp(-(((s - (k["s_m"] + shift + rng.normal(0, 3))) / 8.0) ** 2))
+            ch.update(speed=speed, t=s / (speed / 3.6).mean())
+            labs = report.corner_labels(report.find_corners(ch))
+            assert {str(n) for n in range(1, 12)} <= set(labs), (shift, seed, labs)
+            assert len([l for l in labs if l != "?"]) == len({l for l in labs if l != "?"})   # no name twice

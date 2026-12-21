@@ -279,7 +279,7 @@ def find_corners(ch, min_drop=8.0, window_m=60.0, lookback_m=250.0):
     out.labels = name_corners(ch, out)
     # every registered corner of a known course gets its own entry (and page), also where the speed does not
     # bottom out (a fast corner, or a bend taken flat): placed at the slowest point around where the lap passes it
-    extra = missing_registered(ch, out.labels)
+    extra = missing_registered(ch, out.labels, [c[0] for c in out])
     if extra:
         items = list(zip(out, out.labels))
         taken = {c[0] for c in out}
