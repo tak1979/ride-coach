@@ -310,6 +310,8 @@ async function exportVideo() {
     $("saveLink").download = `overlay-${clip.name}.mp4`;
     $("saveInfo").textContent = `${(blob.size / 1e6).toFixed(0)} MB / ${codec === "avc" ? "H.264" : codec}`;
     $("resultVideo").src = url;
+    S.outFile = new File([blob], `overlay-${clip.name}.mp4`, { type: "video/mp4" });
+    $("shareRow").hidden = !(navigator.canShare && navigator.canShare({ files: [S.outFile] }));   // the iPhone/Android share sheet
     $("result").hidden = false;
     const secs = (performance.now() - t0) / 1000;
     $("expMsg").textContent = `${(clip.end - clip.start).toFixed(1)} 秒の動画を ${secs.toFixed(0)} 秒で書き出しました（${(( clip.end - clip.start) / secs).toFixed(2)} 倍速）`;
@@ -321,17 +323,25 @@ async function exportVideo() {
     startPreview();
   }
 }
+$("shareBtn").onclick = async () => {
+  try { await navigator.share({ files: [S.outFile] }); } catch (e) { if (e.name !== "AbortError") $("expMsg").textContent = "共有できませんでした: " + (e.message || e); }
+};
 $("exportBtn").onclick = exportVideo;
 $("cancelBtn").onclick = () => S.conv && S.conv.cancel();
 
 // ---------------------------------------------------------------- start
 async function main() {
   $("buildInfo").textContent = `版: ${BUILD}`;
+  // LINE, Instagram, Facebook ... open links in their own browser, which cannot save a file the page made
+  if (/\bLine\/|FBAN|FBAV|Instagram|MicroMessenger|KAKAOTALK/i.test(navigator.userAgent)) {
+    $("supportBanner").innerHTML = `<div class="banner err">このページは LINE などアプリの中のブラウザで開かれています。ここでは動画を保存できません。
+      右下（または右上）の共有・「…」のボタンから <b>「Safari で開く」</b>（Android は「Chrome で開く」）を選んで、開き直してください。</div>`;
+  }
   const missing = [];
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") missing.push("動画を読み書きする機能（WebCodecs）");
   if (typeof OffscreenCanvas === "undefined") missing.push("OffscreenCanvas");
   if (missing.length) {
-    $("supportBanner").innerHTML = `<div class="banner err">このブラウザでは動画を作れません（足りないもの: ${missing.join("、")}）。パソコンの Chrome か Edge で開いてください。</div>`;
+    $("supportBanner").innerHTML += `<div class="banner err">このブラウザでは動画を作れません（足りないもの: ${missing.join("、")}）。パソコンの Chrome か Edge で開いてください。</div>`;
   }
   try { await document.fonts.load('700 24px "M PLUS 1p"'); await document.fonts.load('400 24px "M PLUS 1p"'); } catch { /* fall back to system fonts */ }
   try {

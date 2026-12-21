@@ -76,6 +76,12 @@ try {
     check(fs.statSync(path.join(out, "frame.png")).size > 20000, "decoded frame at 5 s is not blank");
     console.log("export speed:", (last.clip / last.seconds).toFixed(2), "x realtime (headless, software encode: not representative)");
   }
+  // opened inside LINE's own browser: the page must say it cannot save there
+  const ctx2 = await browser.newContext({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari Line/14.0.0" });
+  const p2 = await ctx2.newPage();
+  await p2.goto(`http://localhost:${port}/video.html`);
+  await p2.waitForSelector("#supportBanner .banner");
+  check((await p2.textContent("#supportBanner")).includes("Safari で開く"), "LINE in-app browser gets the 'open in Safari' notice");
   await browser.close();
 } finally {
   server.kill();
