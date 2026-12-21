@@ -16,12 +16,12 @@ function run(code) {
   };
   const ctx = vm.createContext({ window, document, encodeURIComponent });
   // const は context のグローバルにならないので、コードだけ差し替えて実行する
-  vm.runInContext(SRC.replace(/const GOATCOUNTER_CODE = "";/, `const GOATCOUNTER_CODE = ${JSON.stringify(code)};`), ctx);
+  vm.runInContext(SRC.replace(/const GOATCOUNTER_CODE = "[^"]*";/, `const GOATCOUNTER_CODE = ${JSON.stringify(code)};`), ctx);
   return { appended, counted, window };
 }
 
 test("コード未設定なら計測スクリプトを読み込まない", () => {
-  assert.match(SRC, /const GOATCOUNTER_CODE = "";/, "リポジトリの既定は未設定");
+  assert.match(SRC, /const GOATCOUNTER_CODE = "takt1979";/, "公開しているコード");
   assert.equal(run("").appended.length, 0);
 });
 

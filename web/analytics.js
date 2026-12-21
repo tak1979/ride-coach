@@ -1,7 +1,7 @@
 // アクセス計測（GoatCounter）。設定はこの 1 か所だけ。
 // GOATCOUNTER_CODE が空なら、計測スクリプトは読み込まず、外へは何も送らない。
 // 送るのは「ページを開いた回数」と「解析を実行した回数」だけ（走行データ・ラップタイム・ファイル名は一切載せない）。
-const GOATCOUNTER_CODE = "";   // 例: "ride-coach" → https://ride-coach.goatcounter.com/count に送る
+const GOATCOUNTER_CODE = "takt1979";   // → https://takt1979.goatcounter.com/count に送る（空にすると計測を止める）
 
 // 公式 count.js（https://gc.zgo.at/count.js）の SRI。count.js が更新されると読み込みが止まる（計測だけ止まり、解析は動く）。
 // その場合は新しい count.js のハッシュに差し替える: curl -s https://gc.zgo.at/count.js | openssl dgst -sha384 -binary | openssl base64 -A
