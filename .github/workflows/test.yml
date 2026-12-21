@@ -43,4 +43,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test web/tests/videolib.test.mjs
+      - run: node --test web/tests/videolib.test.mjs web/tests/analytics.test.mjs

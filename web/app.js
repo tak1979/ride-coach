@@ -412,6 +412,7 @@ async function runAnalysis(withPdf) {
     S.py.globals.set("_csv", run.csv);
     const res = JSON.parse(S.py.runPython("webapi.analyze(_csv, _opts)"));
     S.last = res;
+    if (window.rideCoachCount) window.rideCoachCount("analysis-run");   // 回数だけ（中身なし）。web/analytics.js
     showResult(res);
     $("runMsg").textContent = "できました";
     showMetrics();

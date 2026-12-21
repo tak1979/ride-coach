@@ -67,7 +67,8 @@
 <body>
 <header>
   <h1>YZ250F supermoto 走行解析</h1>
-  <div class="dim">データはこの端末のブラウザの中だけで処理します。外には送りません。</div>
+  <div class="dim">データはこの端末のブラウザの中だけで処理します。外には送りません。
+    ただし利用状況の集計（GoatCounter）のため、ページを開いた回数と解析を実行した回数だけを数えます。送るのは開いたページのアドレス・参照元・画面幅・ブラウザ名程度で、走行データ・ラップタイム・ファイル名は含みません（Cookie なし）。</div>
   <div class="dim"><a href="video.html" style="color:var(--acc)">▶ 動画にメーターを重ねたオーバーレイ動画を作る（パソコンの Chrome / Edge 向け）</a></div>
 </header>
 <main>
@@ -141,6 +142,7 @@
 </main>
 <div id="viewer"><button id="viewerClose">閉じる</button><div id="viewerBody"></div></div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
+<script src="analytics.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
 </body>
 </html>

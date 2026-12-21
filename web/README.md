@@ -20,7 +20,22 @@ Drogger の `*_dlogLap.dat.csv` を選ぶと、ブラウザの中だけで解析
 - 車種は `vehicles/*.json`、ライダーは `riders/*.json`。ファイルを足して push すれば選択肢が増える。κ はライダー → 車種の順。
 - 解析する走行は 1 本（走行の行の「解析する」チェックボックス、または行のタップ）。教師データも 1 本（「教師データ」チェックボックス）。どちらも別の走行にチェックすると前のチェックは外れる。比較先は「同じ走行の周」「教師データのベスト」「比較しない」から走行ごとに選ぶ。同じ走行に両方チェックすると比較先に教師データは出ず、画面に注意が出る。
 - 走行データはブラウザ内に保存。永続化を要求し、バックアップ（JSON）の書き出し・読み込みと、未書き出しの警告がある。
-- 外部に出る通信は Pyodide の配信元（cdn.jsdelivr.net）の読み込みだけ。
+- 外部に出る通信は、Pyodide の配信元（cdn.jsdelivr.net）の読み込みと、アクセス計測（GoatCounter、下記）だけ。走行データ・CSV は送らない。
+
+## アクセス計測（GoatCounter）
+- `analytics.js` の `GOATCOUNTER_CODE`（1 か所）が空の間は、計測スクリプトを読み込まず、何も送らない（リポジトリの既定）。
+- コードを入れると、公式 `https://gc.zgo.at/count.js`（SRI 付き）を読み込み、`https://<コード>.goatcounter.com/count` へ送る。**外部の通信先が gc.zgo.at と goatcounter.com の 2 つ増える**。
+- 数えるのは次の 2 つだけ。
+  - ページを開いた回数（解析ページ・動画ページ。count.js の標準の動作）
+  - 「解析する」を実行した回数（`analysis-run` という名前のイベント。中身なし）
+- 送られる情報は GoatCounter が標準で集めるもの: 開いたページのアドレス（`?` 以降を含む）、ページ名、参照元、画面幅、ブラウザ・OS の種類。Cookie は使わない。走行データ・ラップタイム・ファイル名・車種などは載せない。
+- GoatCounter の更新で `count.js` のハッシュが変わると、SRI のため読み込みが止まる（計測が止まるだけで、解析は動く）。`analytics.js` の中に更新手順がある。
+- 動作確認: `node --test web/tests/analytics.test.mjs`
+
+### 計測を始める（初回だけ）
+1. https://www.goatcounter.com/signup でサインアップ。**Site code**（例: `ride-coach`）がそのまま `https://ride-coach.goatcounter.com` の名前になる。小文字・数字・ハイフンだけ。メールアドレスとパスワードを決めて、届いた確認メールのリンクを開く。
+2. `web/analytics.js` の `GOATCOUNTER_CODE = ""` にそのコードを入れて push（main への push で Pages が更新される）。
+3. 自分の端末を数えたくない場合は、GoatCounter の Settings → Ignore IPs か、自分の端末のブラウザで `https://<サイト>/#toggle-goatcounter` を開く。
 
 ## ローカルで確かめる
 ```

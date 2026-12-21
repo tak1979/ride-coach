@@ -17,7 +17,7 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
                  "teachers/wrr-tomin.csv", "ride_report/webapi.py", "vehicles/yz250f_2020.json", "riders/neil.json"):
         assert (out / name).exists(), name
     assert (out / "icon-192.png").read_bytes()[:4] == b"\x89PNG"
-    for name in ("video.html", "video.js", "videolib.js", "videodraw.js", "vendor/mediabunny.min.mjs",
+    for name in ("video.html", "video.js", "videolib.js", "videodraw.js", "analytics.js", "vendor/mediabunny.min.mjs",
                  "vendor/LICENSE-mediabunny.txt", "ride_report/video.py"):  # the video page
         assert (out / name).exists(), name
     for name in ("index.html", "app.js", "sw.js", "video.html", "video.js"):  # build stamp filled in everywhere
@@ -42,12 +42,20 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
 
 
 def test_page_uses_no_other_hosts():
-    """The only external address the page may use is the Pyodide CDN (no analytics, no upload)."""
+    """External addresses the page may use: the Pyodide CDN, and GoatCounter (counts only, web/analytics.js)."""
     import re
     text = "".join((REPO / "web" / n).read_text(encoding="utf-8")
                    for n in ("index.html", "app.js", "video.html", "video.js", "videolib.js", "videodraw.js"))
     hosts = set(re.findall(r"https?://([a-z0-9.-]+)", text))
     assert hosts <= {"cdn.jsdelivr.net"}, hosts
+    # analytics.js: the official count.js with an SRI hash, and the site code kept in one place (empty = off)
+    an = (REPO / "web" / "analytics.js").read_text(encoding="utf-8")
+    ahosts = set(re.findall(r"https?://([a-z0-9.-]+)", an))
+    assert {h for h in ahosts if not h.endswith(".goatcounter.com")} == {"gc.zgo.at"}, ahosts
+    assert re.search(r'COUNT_JS_SRI = "sha384-[A-Za-z0-9+/]{64}"', an)
+    assert len(re.findall(r"GOATCOUNTER_CODE =", an)) == 1
+    for n in ("index.html", "video.html"):  # both pages load it, before their own scripts
+        assert "analytics.js?v=__BUILD__" in (REPO / "web" / n).read_text(encoding="utf-8"), n
 
 
 def test_phones_keep_the_report_text_at_its_size():
