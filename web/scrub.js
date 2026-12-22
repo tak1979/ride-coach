@@ -80,6 +80,22 @@
     return rows;
   }
 
+  /** The gauges under the bar: rpm and throttle only, the same parameter for both laps one above the other.
+   *  Each gauge: {key, label, max, vals:[ref fraction, cmp fraction|null]} (fractions 0..1, null = no value). */
+  function gaugeSpec(data) {
+    const top = (a) => (a ? a.reduce((m, v) => (v != null && v > m ? v : m), 0) : 0);
+    const out = [];
+    const rpmMax = Math.max(top(data.ref.rpm), top(data.cmp && data.cmp.rpm));
+    if (data.ref.rpm && rpmMax > 0) out.push({ key: "rpm", label: "回転数", max: Math.ceil(rpmMax / 1000) * 1000 });
+    if (data.ref.throttle) out.push({ key: "throttle", label: "アクセル開度", max: 100 });
+    return out;
+  }
+  function gaugeValues(data, t, spec) {
+    const st = state(data, t);
+    const frac = (v, g) => (v == null || v[g.key] == null ? null : Math.min(Math.max(v[g.key] / g.max, 0), 1));
+    return spec.map((g) => [frac(st.ref, g), st.cmp ? frac(st.cmp, g) : null]);
+  }
+
   // ---------------------------------------------------------------- drawing over a page's SVG
   const el = (name, attrs) => {
     const e = document.createElementNS(NS, name);
@@ -139,22 +155,13 @@
     S.bars = S.bars.filter((b) => alive(b, b.box));
     const st = state(S.data, S.t);
     for (const l of S.layers) paint(l, st);
-    const rows = readout(S.data, S.t);
     for (const b of S.bars) {
       b.range.value = Math.round(S.t * 100);
       b.time.textContent = `${fmtT(S.t)} / ${fmtT(T)} 秒`;
-      b.read.replaceChildren(...rows.map((r) => {
-        const d = document.createElement("div");
-        d.className = "scrubrow";
-        const sw = document.createElement("span");
-        sw.className = "sw";
-        sw.style.background = r.color;
-        const b1 = document.createElement("b");
-        b1.textContent = r.label;
-        const sp = document.createElement("span");
-        sp.textContent = `　${r.dist}　${r.text}`;
-        d.append(sw, b1, sp);
-        return d;
+      const vals = gaugeValues(S.data, S.t, b.spec);
+      vals.forEach((pair, i) => pair.forEach((f, j) => {
+        const fill = b.fills[i][j];
+        if (fill) fill.style.width = f == null ? "0%" : `${(f * 100).toFixed(1)}%`;
       }));
     }
   }
@@ -198,12 +205,41 @@
     top.append(play_, back, range, fwd, time);
     const read = document.createElement("div");
     read.className = "scrubread";
+    const spec = gaugeSpec(S.data), fills = [];
+    const lapNames = [[S.data.ref.label, S.data.colors.ref]].concat(S.data.cmp ? [[S.data.cmp.label, S.data.colors.cmp]] : []);
+    const legend = document.createElement("div");
+    legend.className = "gaugelegend";
+    for (const [label, color] of lapNames) {
+      const i = document.createElement("span");
+      const sw = document.createElement("span");
+      sw.className = "sw"; sw.style.background = color;
+      i.append(sw, shortLabel(label));
+      legend.append(i);
+    }
+    read.append(legend);
+    for (const g of spec) {
+      const blk = document.createElement("div");
+      blk.className = "gauge";
+      const cap = document.createElement("div");
+      cap.className = "gaugecap";
+      cap.textContent = g.key === "rpm" ? `${g.label}（右端 ${g.max} rpm）` : `${g.label}（右端 100%）`;
+      blk.append(cap);
+      const mine = [];
+      lapNames.forEach(([, color]) => {
+        const track = document.createElement("div");
+        track.className = "gaugetrack";
+        const fill = document.createElement("div");
+        fill.className = "gaugefill"; fill.style.background = color;
+        track.append(fill); blk.append(track); mine.push(fill);
+      });
+      read.append(blk); fills.push(mine);
+    }
     box.append(top, read);
     range.oninput = () => { stop(); setT(Number(range.value) / 100); };
     back.onclick = () => { stop(); setT(S.t - 0.1); };
     fwd.onclick = () => { stop(); setT(S.t + 0.1); };
     play_.onclick = play;
-    S.bars.push({ box, range, time, read, play: play_ });
+    S.bars.push({ box, range, time, read, spec, fills, play: play_ });
     setT(S.t);
     return box;
   }
@@ -217,6 +253,6 @@
     S.bars = [];
   }
 
-  const api = { reset, attachPage, makeBar, setT, active: () => !!S.data, at, state, positions, readout };
+  const api = { reset, attachPage, makeBar, setT, active: () => !!S.data, at, state, positions, readout, gaugeSpec, gaugeValues };
   if (typeof window !== "undefined") window.RideScrub = api;
 })();

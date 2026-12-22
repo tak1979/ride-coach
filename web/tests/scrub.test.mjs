@@ -82,6 +82,18 @@ test("readout: speed, throttle, G for each lap; rpm only when the log has it", (
   assert.match(S.readout(data, 9)[1].dist, /周回済み/);
 });
 
+test("gauges: rpm and throttle only, one scale for both laps, rpm only when the log has it", () => {
+  assert.equal(JSON.stringify(S.gaugeSpec(data).map((g) => g.key)), '["throttle"]');
+  const withRpm = { ...data, ref: { ...data.ref, rpm: data.ref.t.map(() => 9000) }, cmp: { ...data.cmp, rpm: data.cmp.t.map(() => 4500) } };
+  const spec = S.gaugeSpec(withRpm);
+  assert.equal(JSON.stringify(spec.map((g) => g.key)), '["rpm","throttle"]');
+  assert.equal(spec[0].max, 9000);
+  const [rpm, thr] = S.gaugeValues(withRpm, 4, spec);
+  close(rpm[0], 1); close(rpm[1], 0.5);          // the same scale for both laps, so the bars compare directly
+  close(thr[0], 0.8);                              // throttle 80 % -> 0.8 of the track
+  assert.equal(S.gaugeValues({ ...withRpm, cmp: null }, 4, spec)[0][1], null);
+});
+
 test("reset() with no usable data turns the bar off", () => {
   S.reset(null);
   assert.equal(S.active(), false);
