@@ -210,3 +210,22 @@ def test_estimate_gear_lean_correction():
     assert lean[0] == 4
     # The same rpm without the lean correction (upright) reads as the lower gear (higher K).
     assert estimate_gear([126 * 100 / (1 - 0.48 * (1 - np.cos(np.arctan(1.0))))], [100], [0.0], VEHICLE)[0] == 3
+
+
+def test_a_chosen_lap_is_analysed_and_compared_with_the_best_or_another():
+    """The page's lap lists: main_no = any lap; automatic compare is then the fastest other lap."""
+    csv = (REPO / "analysis" / "sample" / "sample_ride.csv").read_text(encoding="utf-8")
+    info = json.loads(webapi.inspect(csv))
+    best = info["best_no"]
+    other = next(l["no"] for l in info["laps"] if l["valid"] and l["no"] != best)
+
+    def run(**over):
+        o = {"lang": "ja", "vehicle": VEHICLE, "rider": None, "image_format": "svg", "main_no": other}
+        o.update(over)
+        return json.loads(webapi.analyze(csv, json.dumps(o)))
+
+    auto = run()
+    assert auto["main_no"] == other and f"周 {best}" in auto["scrub"]["cmp"]["label"]
+    assert "比較先: 同じ走行の最速の周" in auto["text"]
+    assert f"周 {best}" in run(compare={"kind": "lap", "no": best})["scrub"]["cmp"]["label"]
+    assert run(compare={"kind": "none"})["scrub"]["cmp"] is None

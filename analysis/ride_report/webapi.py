@@ -363,7 +363,7 @@ def analyze(csv_text, options_json):
             raise ValueError(f"周 {kw['main_no']} が見つかりません")
     compare_no = None
     tinfo = None
-    cmp_desc = "同じ走行の2番目に速い周"
+    cmp_desc = "同じ走行の2番目に速い周" if main is None or main["no"] == best["no"] else "同じ走行の最速の周"
     if kind == "none":
         kw["no_compare"] = True
         cmp_desc = "なし"

@@ -77,16 +77,16 @@ def test_phones_keep_the_report_text_at_its_size():
         assert re.search(rf"(?<![\w-]){re.escape(prop)}\s*:\s*100%", html_rule.group(1)), prop
 
 
-def test_no_compare_field_and_built_in_teachers_in_the_list():
-    """The comparison follows the 教師データ tick (no separate field); the built-in teachers are rows of the list."""
+def test_lap_pickers_and_built_in_teachers_in_the_list():
+    """The analysed and compared laps can be chosen (automatic = as the 教師データ tick says); built-in teachers are rows."""
     web = ROOT.parent / "web"
     html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
-    assert "cmpSel" not in html and "cmpSel" not in js and 'id="cmpNote"' in html
+    assert 'id="lapSel"' in html and 'id="cmpSel"' in html and 'id="cmpNote"' in html
+    assert "main_no: pickedLap()" in js
     assert 'li.className = "builtin"' in js and "for (const b of S.teachers)" in js
     # no sample on the page (the made-up log stays in analysis/sample/ for the tests and the CLI)
     assert "sampleBtn" not in html and "sampleBtn" not in js and "sample/" not in js
-    # no lap picker: the analysed lap is always the run's best lap
-    assert "mainSel" not in html and "mainSel" not in js and "main_no: null" in js
+
 
 
 def test_analysed_run_vehicle_list_leaves_out_teacher_only_bikes():
