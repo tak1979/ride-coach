@@ -52,7 +52,6 @@
     const a = at(ch, t - 0.15).speed, b = at(ch, t + 0.15).speed;
     return a == null || b == null ? true : b >= a;
   };
-  const TRAIL_S = 1.0, TRAIL_N = 10;   // the trail behind the dot on the corner pages: the last second
 
   /** Both laps at lap time t. The comparison lap's distance is scaled to the analysed lap's length, as the graphs draw it. */
   function state(data, t) {
@@ -145,16 +144,10 @@
     const corner = pageIndex >= 5;   // pages 0-4: summary, map, speed, throttle, G-G; then one page per corner
     const items = boxes.map((b) => {
       if (corner && b.kind === "map") {
-        // braking = dashed trail and a white dot with a coloured rim; speeding up = solid trail and a filled dot.
+        // braking = a white dot with a coloured rim; speeding up = a filled dot (the riding line itself is drawn solid / dashed in the page).
         // The white ring around the dot keeps the line and the dot's rim from running together.
         const who2 = S.data.cmp ? ["ref", "cmp"] : ["ref"];
-        const o = { ref: null, cmp: null, trail: {}, halo: {}, style: "corner" };
-        o.under = {};
-        for (const w of who2) {   // a white underlay, so a dashed trail reads as dashes over the solid line it follows
-          o.under[w] = el("polyline", { fill: "none", stroke: "#fff", "stroke-width": 5, "stroke-linecap": "round", "stroke-linejoin": "round", visibility: "hidden" });
-          o.trail[w] = el("polyline", { fill: "none", "stroke-width": 2.6, "stroke-linecap": "butt", "stroke-linejoin": "round", visibility: "hidden" });
-          g.appendChild(o.under[w]); g.appendChild(o.trail[w]);
-        }
+        const o = { ref: null, cmp: null, halo: {}, style: "corner" };
         for (const w of who2) { o.halo[w] = el("circle", { r: (w === "cmp" && S.data.cmp.teacher) ? 10.5 : 8, fill: "#fff", visibility: "hidden" }); g.appendChild(o.halo[w]); }
         o.tag = {};
         for (const w of who2) {
@@ -185,24 +178,14 @@
     paint(S.layers[S.layers.length - 1], state(S.data, S.t));
   }
 
-  /** The dot and trail of one lap on a corner page's map. */
+  /** The dot of one lap on a corner page's map. */
   function paintCorner(box, it, who, q, st, p) {
-    const dot = it[who], halo = it.halo[who], trail = it.trail[who], under = it.under[who], v = st[who];
+    const dot = it[who], halo = it.halo[who], v = st[who];
     const tag = it.tag[who];
-    const show = (on) => { for (const e of [dot, halo, trail, under, tag]) if (e) e.setAttribute("visibility", on ? "visible" : "hidden"); };
+    const show = (on) => { for (const e of [dot, halo, tag]) if (e) e.setAttribute("visibility", on ? "visible" : "hidden"); };
     if (!q || !v) { show(false); return; }
     show(true);
     const color = S.data.colors[who], acc = v.acc;
-    const ch = S.data[who], tt = who === "cmp" ? cmpTime(S.data, st.t) : st.t;
-    const pts = [];
-    for (let k = TRAIL_N; k >= 0; k--) {
-      const w = at(ch, Math.max(tt - (TRAIL_S * k) / TRAIL_N, 0));
-      if (w.x != null && w.y != null && within(box, w.x, w.y)) pts.push(`${px(box, w.x).toFixed(1)},${py(box, w.y).toFixed(1)}`);
-    }
-    trail.setAttribute("points", pts.join(" "));
-    under.setAttribute("points", pts.join(" "));
-    trail.setAttribute("stroke", color);
-    trail.setAttribute("stroke-dasharray", acc ? "none" : "5 4");
     for (const e of [dot, halo]) { e.setAttribute("cx", q.x); e.setAttribute("cy", q.y); }
     dot.setAttribute("stroke", color);
     dot.setAttribute("fill", acc ? color : "#fff");
@@ -211,7 +194,7 @@
       tag.setAttribute("fill", acc ? "#fff" : color);   // same rule as the dot: filled dot = white letter, white dot = coloured letter
     }
     const op = who === "cmp" && p.cmpEnded ? 0.45 : 1;
-    for (const e of [dot, halo, trail, under, tag]) if (e) e.setAttribute("opacity", op);
+    for (const e of [dot, halo, tag]) if (e) e.setAttribute("opacity", op);
   }
 
   function paint(layer, st) {

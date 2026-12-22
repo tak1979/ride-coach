@@ -117,7 +117,7 @@ TEXT = {
         "cd_vmin": "最低速 [km/h]", "cd_off_lean": "閉じる→寝かし始め [m]", "cd_lean_in": "寝かし始め→インの点 [m]",
         "cd_peak": "横Gピーク [G]", "cd_inr": "インの点の旋回半径 [m]", "cd_open_in": "開け始め−インの点 [m]（−＝手前）",
         "cd_open_ratio": "開け始めの横G（ピーク比）[%]", "cd_add_t": "開け始め→開け足し [秒]",
-        "cd_note": "オレンジ系・記号の塗り＝{ref}、青系・白抜き＝比較。灰色の細線＝ほかの有効な周の走行ライン（コース幅の使い方の目安。縁石・路面の端はデータにない）。"
+        "cd_note": "オレンジ系・記号の塗り＝{ref}、青系・白抜き＝比較。走行ラインの実線＝加速、点線＝減速。灰色の細線＝ほかの有効な周の走行ライン（コース幅の使い方の目安）。"
                    "寝かし始め＝横Gのピークから手前へ戻って 0.3 G に達した点、インの点＝旋回半径（速度²÷横G）が最小の点、開け足し＝開度20%以上が8m続く最初の点。"
                    "位置は GPS（約1 m の誤差）、横G・半径は推定値。ブレーキ操作はデータにない{lead}",
         "cd_off_far": "◀ 閉じた位置はこの図より手前\n（最低速の点の {d:.0f} m 手前）",
@@ -180,8 +180,7 @@ TEXT = {
         "cd_vmin": "Slowest [km/h]", "cd_off_lean": "Close -> lean-in [m]", "cd_lean_in": "Lean-in -> in-point [m]",
         "cd_peak": "Lateral G peak [G]", "cd_inr": "Radius at in-point [m]", "cd_open_in": "Open - in-point [m] (- = before)",
         "cd_open_ratio": "Lat. G at open / peak [%]", "cd_add_t": "Open -> open further [s]",
-        "cd_note": "Orange / filled marks = {ref}, blue / hollow = compared. Thin grey = the other valid laps (how much of the track width is used; kerbs and "
-                   "track edges are not in the data). Lean-in = walking back from the lateral-G peak, where it reaches 0.3 G; in-point = smallest "
+        "cd_note": "Orange / filled marks = {ref}, blue / hollow = compared. Riding line: solid = speeding up, dashed = slowing. Thin grey = the other valid laps (how much of the track width is used). Lean-in = walking back from the lateral-G peak, where it reaches 0.3 G; in-point = smallest "
                    "path radius (speed^2 / lateral G); opens further = first point with throttle >= 20% for 8 m. Positions from GPS (about 1 m "
                    "error), lateral G and radius estimated. Brake input is not logged{lead}",
         "cd_off_far": "< throttle closed before this view\n({d:.0f} m before the slowest point)",
@@ -973,6 +972,22 @@ def _op_arrows(gg, T, r, s0, back, ahead, with_cmp):
                 bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
 
 
+def _line_by_pace(ax, ch, mask, color, lw):
+    """The riding line drawn solid where the speed is rising and dashed where it is falling (speed 0.15 s later against
+    0.15 s earlier; constant speed counts as rising), whatever any cursor does."""
+    t, v = np.asarray(ch["t"], float), np.asarray(ch["speed"], float)
+    acc = np.interp(t + 0.15, t, v) - np.interp(t - 0.15, t, v) >= 0
+    idx = np.flatnonzero(mask)
+    if len(idx) < 2:
+        return
+    a = acc[idx]
+    cuts = np.flatnonzero(a[1:] != a[:-1]) + 1
+    for lo, hi in zip(np.r_[0, cuts], np.r_[cuts, len(idx)]):
+        seg = idx[lo:min(hi + 1, len(idx))]      # one sample shared with the next run, so the line stays whole
+        ax.plot(ch["x"][seg], ch["y"][seg], color=color, lw=lw, zorder=3, solid_capstyle="butt" if not a[lo] else "round",
+                ls="-" if a[lo] else (0, (2.2, 1.6)))
+
+
 def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     """One corner on one page (after the BMC / Okegawa corner analysis): the riding line with the control
     points on the left, speed / lateral G / throttle / path radius by distance on the right, and the numbers."""
@@ -1002,10 +1017,10 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         ax.plot(o["x"][m], o["y"][m], color="#ffffff" if photo is not None else "#bdbdbd",
                 alpha=0.55 if photo is not None else 1.0, lw=0.7, zorder=1)
     m = win(ref["s"])
-    ax.plot(ref["x"][m], ref["y"][m], color=REF_COLOR, lw=2.8, zorder=3, solid_capstyle="round")
+    _line_by_pace(ax, ref, m, REF_COLOR, 2.8)
     if cmp is not None:
         mc = win(cs)
-        ax.plot(cmp["x"][mc], cmp["y"][mc], color=CMP_COLOR, lw=1.8, zorder=3)
+        _line_by_pace(ax, cmp, mc, CMP_COLOR, 1.8)
     sets = [(ref, ref["s"], r, "", REF_COLOR, True)]
     if cmp is not None:
         sets.append((cmp, cs, r, "cmp_", CMP_COLOR, False))
