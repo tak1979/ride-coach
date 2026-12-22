@@ -217,12 +217,15 @@
       legend.append(i);
     }
     read.append(legend);
+    const row = document.createElement("div");
+    row.className = "gaugerow";
+    read.append(row);
     for (const g of spec) {
       const blk = document.createElement("div");
       blk.className = "gauge";
       const cap = document.createElement("div");
       cap.className = "gaugecap";
-      cap.textContent = g.key === "rpm" ? `${g.label}（右端 ${g.max} rpm）` : `${g.label}（右端 100%）`;
+      cap.textContent = g.key === "rpm" ? `${g.label}（〜${g.max}）` : `${g.label}（〜100%）`;
       blk.append(cap);
       const mine = [];
       lapNames.forEach(([, color]) => {
@@ -232,7 +235,7 @@
         fill.className = "gaugefill"; fill.style.background = color;
         track.append(fill); blk.append(track); mine.push(fill);
       });
-      read.append(blk); fills.push(mine);
+      row.append(blk); fills.push(mine);
     }
     box.append(top, read);
     range.oninput = () => { stop(); setT(Number(range.value) / 100); };
