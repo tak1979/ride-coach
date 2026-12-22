@@ -20,6 +20,9 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     for name in ("video.html", "video.js", "videolib.js", "videodraw.js", "analytics.js", "vendor/mediabunny.min.mjs",
                  "vendor/LICENSE-mediabunny.txt", "ride_report/video.py"):  # the video page
         assert (out / name).exists(), name
+    stamp = json.loads((out / "version.json").read_text())["build"]   # the page compares itself with this
+    assert stamp and f'const BUILD = "{stamp}"' in (out / "update.js").read_text(encoding="utf-8")
+    assert all("update.js?v=" + stamp in (out / n).read_text(encoding="utf-8") for n in ("index.html", "video.html"))
     assert (out / "scrub.js").exists()  # the seek bar on the analysis page
     idx = json.loads((out / "ride_report" / "aerial" / "index.json").read_text(encoding="utf-8"))  # corner-page photos
     assert len(idx["courses"]) >= 5 and all((out / "ride_report" / "aerial" / c["file"]).exists() for c in idx["courses"])

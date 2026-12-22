@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FONT_BASE = "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/mplus1p/"
 FONTS = ["MPLUS1p-Regular.ttf", "MPLUS1p-Bold.ttf", "OFL.txt"]
 PAGE_FILES = ["index.html", "app.js", "sw.js", "manifest.webmanifest",
-              "video.html", "video.js", "videolib.js", "videodraw.js", "analytics.js", "scrub.js"]   # the video page and its modules
+              "video.html", "video.js", "videolib.js", "videodraw.js", "analytics.js", "scrub.js", "update.js"]   # the video page and its modules
 VENDOR_FILES = ["mediabunny.min.mjs", "LICENSE-mediabunny.txt"]   # web/vendor/: pinned copies, see web/vendor/README.md
 
 
@@ -77,6 +77,8 @@ def build(out, font_cache=None):
     for name in PAGE_FILES:
         text = (ROOT / "web" / name).read_text(encoding="utf-8")
         (out / name).write_text(text.replace("__BUILD__", build_id), encoding="utf-8")
+
+    (out / "version.json").write_text(json.dumps({"build": build_id}), encoding="utf-8")   # update.js asks for this
 
     (out / "vendor").mkdir()
     for name in VENDOR_FILES:

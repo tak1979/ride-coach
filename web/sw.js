@@ -25,15 +25,44 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET") return;
   const sameOrigin = url.origin === self.location.origin;
   if (!sameOrigin && url.hostname !== PYODIDE_HOST) return;
-  e.respondWith(cacheFirst(e.request));
+  if (sameOrigin && url.pathname.endsWith("/version.json")) return;   // "is there a newer build?" always asks the server
+  // the pages themselves come from the server, so a reload shows the latest deploy; the cache is for being offline.
+  // Everything they load carries ?v=<build>, so it can be served from the cache.
+  e.respondWith(e.request.mode === "navigate" ? networkFirst(e.request) : cacheFirst(e.request));
 });
+
+const NAV_TIMEOUT_MS = 4000;   // a weak signal at the track: after this, show the stored page
+
+async function networkFirst(req) {
+  const cache = await caches.open(APP_CACHE);
+  // no-cache: ask the server even within the 10 minutes GitHub Pages lets a browser reuse a page
+  const fresh = fetch(req, { cache: "no-cache" }).then((res) => {
+    if (res.ok) cache.put(req, res.clone());
+    return res;
+  });
+  let timer;
+  const slow = new Promise((resolve) => { timer = setTimeout(resolve, NAV_TIMEOUT_MS, null); });
+  try {
+    const res = await Promise.race([fresh, slow]);
+    if (res && res.ok) return res;
+    return (await cache.match(req, { ignoreSearch: true })) || res || fresh;
+  } catch (err) {   // offline
+    const hit = await cache.match(req, { ignoreSearch: true });
+    if (hit) return hit;
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function cacheFirst(req) {
   const cache = await caches.open(APP_CACHE);
   const hit = await cache.match(req);
   if (hit) {
-    // refresh same-origin files in the background so a new deploy shows up on the next visit
-    if (new URL(req.url).origin === self.location.origin) fetch(req).then((r) => r.ok && cache.put(req, r)).catch(() => {});
+    // refresh unversioned same-origin files in the background. A ?v=<build> file is left as it is: the server only
+    // has the latest content, which must not be stored under an older build's address.
+    const url = new URL(req.url);
+    if (url.origin === self.location.origin && !url.searchParams.has("v")) fetch(req).then((r) => r.ok && cache.put(req, r)).catch(() => {});
     return hit;
   }
   const res = await fetch(req);
