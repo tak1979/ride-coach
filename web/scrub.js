@@ -131,7 +131,7 @@
   // A simple supermoto seen from straight above: wheels, engine, bodywork and bars as 3-D points (metres; X forward
   // from the middle of the 1475 mm wheelbase of a YZ250F, Y left, Z up), leaned by atan(lateral G). About 2.08 m
   // long. The GPS sits at the handlebar, so the bar's middle is put on the riding line.
-  const BIKE_SCALE = 2;   // drawn twice the real size: at real size the lean cannot be read on a phone
+  const BIKE_SCALE = 2.5;   // drawn 2.5 times the real size: at real size the lean cannot be read on a phone
   const WB = 0.7375, BAR = [0.4, 0, 1.08];
   const ring = (x0, y, r, z0, n) => Array.from({ length: n }, (_, i) => [x0 + r * Math.cos((2 * Math.PI * i) / n), y, z0 + r * Math.sin((2 * Math.PI * i) / n)]);
   const wheel = (x0, R, w) => [[-w / 2, 0.86], [-w * 0.3, 0.97], [0, 1], [w * 0.3, 0.97], [w / 2, 0.86]].flatMap(([y, f]) => ring(x0, y, R * f, R, 32));
