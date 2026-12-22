@@ -109,7 +109,7 @@
     </div>
     <ul id="runList" class="runs"></ul>
     <div id="runWarn"></div>
-    <div class="dim">「解析する」にチェックした走行を解析します（行をタップしても同じ）。「教師データ」にチェックした走行（組み込みの WRR-tomin・SMR-tomin も選べます）のベストラップと比べます。どちらも1本だけです。教師データにチェックがなければ、同じ走行の2番目に速い周と比べます。解析する周と比較する周は、下の「解析の設定」で選び直せます。</div>
+    <div class="dim">「解析する」にチェックした走行を解析します（行をタップしても同じ）。「教師データ」にチェックした走行（組み込みの WRR-tomin・SMR-tomin も選べます）のベストラップと比べます。どちらも1本だけです。教師データにチェックがなければ、同じ走行の2番目に速い周と比べます。解析する周を選ぶには、下の「解析の設定」の「ベストラップ」のチェックを外します。</div>
   </section>
 
   <section id="settingsBox" hidden>
@@ -120,6 +120,7 @@
     <label for="riderSel">ライダー（κ を上書き）</label>
     <select id="riderSel"></select>
     <div id="kappaNote" class="dim"></div>
+    <label class="alignchk"><input type="checkbox" id="bestOnly" checked>ベストラップ</label>
     <label for="lapSel">解析する周</label>
     <select id="lapSel"></select>
     <label for="cmpSel">比較する周</label>

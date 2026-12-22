@@ -82,7 +82,7 @@ def test_lap_pickers_and_built_in_teachers_in_the_list():
     web = ROOT.parent / "web"
     html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
     assert 'id="lapSel"' in html and 'id="cmpSel"' in html and 'id="cmpNote"' in html
-    assert "main_no: pickedLap()" in js
+    assert "main_no: pickedLap()" in js and 'id="bestOnly" checked' in html
     assert 'li.className = "builtin"' in js and "for (const b of S.teachers)" in js
     # no sample on the page (the made-up log stays in analysis/sample/ for the tests and the CLI)
     assert "sampleBtn" not in html and "sampleBtn" not in js and "sample/" not in js

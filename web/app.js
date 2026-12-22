@@ -311,7 +311,14 @@ function renderLapOptions() {
   const best = laps.find((l) => l.no === (S.info && S.info.best_no));
   fillSelect($("lapSel"), [["", best ? `ベストラップ（周 ${best.no}　${best.text}）` : "ベストラップ"],
     ...laps.filter((l) => l !== best).map((l) => [String(l.no), lapItem(l)])], (run && run.settings.lap) ?? "");
+  applyBestOnly(run ? run.settings.bestOnly ?? run.settings.lap == null : true);
   renderCmpOptions((run && run.settings.cmpLap) ?? "");
+}
+// 「ベストラップ」 ticked: the analysed lap is the best lap, and the lap list is greyed out
+function applyBestOnly(on) {
+  $("bestOnly").checked = on;
+  if (on) $("lapSel").value = "";
+  $("lapSel").disabled = on;
 }
 // the compare list follows the analysed lap: that lap itself is not offered, and "automatic" says what it will be
 function renderCmpOptions(value) {
@@ -419,6 +426,7 @@ async function saveSettings() {
     vehicle: $("vehicleSel").value,
     rider: $("riderSel").value,
     // the lap lists are filled only once the log has been read: keep what was saved until then
+    bestOnly: $("bestOnly").checked,
     lap: S.info ? pickedLap() : run.settings.lap ?? null,
     cmpLap: S.info ? $("cmpSel").value || null : run.settings.cmpLap ?? null,
   };
@@ -618,6 +626,7 @@ async function boot() {
   $("riderSel").onchange = saveSettings;
   $("lapSel").onchange = async () => { renderCmpOptions($("cmpSel").value); renderRunMsg(); await saveSettings(); };
   $("cmpSel").onchange = saveSettings;
+  $("bestOnly").onchange = async () => { applyBestOnly($("bestOnly").checked); renderCmpOptions($("cmpSel").value); renderRunMsg(); await saveSettings(); };
   $("teacherVehicleSel").onchange = async () => { await saveTeacherVehicle(); await updateTeacherKappaNote(); await touch(); await backupStatus(); };
   $("runBtn").onclick = () => runAnalysis(false);
   $("pdfBtn").onclick = () => runAnalysis(true);
