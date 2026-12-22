@@ -6,7 +6,7 @@
 (function () {
   let NS = null;   // the SVG namespace, taken from the page's own <svg> (so no address is written here)
   const KEYS = ["s", "x", "y", "speed", "rpm", "throttle", "ay", "ax"];
-  const S = { data: null, t: 0, layers: [], bars: [], raf: 0 };
+  const S = { data: null, t: 0, layers: [], bars: [], raf: 0, align: false };
 
   /** The lap's values at lap time t (linear between rows). Past the lap's end the last row is kept (ended = true). */
   function at(ch, t) {
@@ -24,12 +24,35 @@
     return out;
   }
 
+  /** Sector ends as lap times: [0, ...gate crossings, lap end]. */
+  const edges = (m, T) => [0].concat(m, [T]);
+  /** The comparison lap's own time for the analysed lap's time t. With 「揃える」 on (and sector marks present) each
+   *  sector of the comparison lap is stretched onto the same sector of the analysed lap, so the two are at the
+   *  same place of the course at the same moment of the bar; otherwise the two run on the same lap time. */
+  function cmpTime(data, t) {
+    if (!S.align || !data.marks || !data.cmp) return t;
+    const r = edges(data.marks.ref, data.ref.t[data.ref.t.length - 1]);
+    const c = edges(data.marks.cmp, data.cmp.t[data.cmp.t.length - 1]);
+    for (let k = 0; k < r.length - 1; k++) {
+      if (t < r[k + 1]) return c[k] + (t - r[k]) * (c[k + 1] - c[k]) / (r[k + 1] - r[k]);
+    }
+    return c[c.length - 1] + (t - r[r.length - 1]);
+  }
+  /** Which sector (1..) the analysed lap is in at time t, or null without marks. */
+  function sectorNo(data, t) {
+    if (!data.marks) return null;
+    const r = edges(data.marks.ref, data.ref.t[data.ref.t.length - 1]);
+    let k = 0;
+    while (k < r.length - 2 && t >= r[k + 1]) k++;
+    return k + 1;
+  }
+
   /** Both laps at lap time t. The comparison lap's distance is scaled to the analysed lap's length, as the graphs draw it. */
   function state(data, t) {
     const ref = at(data.ref, t);
     let cmp = null;
     if (data.cmp) {
-      cmp = at(data.cmp, t);
+      cmp = at(data.cmp, cmpTime(data, t));
       cmp.sScaled = cmp.s * (data.ref.len / data.cmp.len);
     }
     return { ref, cmp };
@@ -157,7 +180,8 @@
     for (const l of S.layers) paint(l, st);
     for (const b of S.bars) {
       b.range.value = Math.round(S.t * 100);
-      b.time.textContent = `${fmtT(S.t)} / ${fmtT(T)} 秒`;
+      const sn = sectorNo(S.data, S.t);
+      b.time.textContent = `${fmtT(S.t)} / ${fmtT(T)} 秒${sn ? `　S${sn}` : ""}`;
       const vals = gaugeValues(S.data, S.t, b.spec);
       vals.forEach((pair, i) => pair.forEach((f, j) => {
         const fill = b.fills[i][j];
@@ -203,6 +227,20 @@
     time.className = "dim";
     time.style.minWidth = "9em";
     top.append(play_, back, range, fwd, time);
+    let alignBox = null, alignLab = null;
+    if (S.data.marks && S.data.cmp) {   // the course has sector gates and both laps cross them
+      const lab = document.createElement("label");
+      lab.className = "alignchk";
+      alignBox = document.createElement("input");
+      alignBox.type = "checkbox"; alignBox.checked = S.align;
+      lab.append(alignBox, "揃える（セクターごとに位置を合わせる）");
+      alignBox.onchange = () => {
+        S.align = alignBox.checked;
+        for (const b of S.bars) if (b.alignBox) b.alignBox.checked = S.align;
+        setT(S.t);
+      };
+      alignLab = lab;
+    }
     const read = document.createElement("div");
     read.className = "scrubread";
     const spec = gaugeSpec(S.data), fills = [];
@@ -237,12 +275,14 @@
       });
       row.append(blk); fills.push(mine);
     }
-    box.append(top, read);
+    box.append(top);
+    if (alignLab) box.append(alignLab);
+    box.append(read);
     range.oninput = () => { stop(); setT(Number(range.value) / 100); };
     back.onclick = () => { stop(); setT(S.t - 0.1); };
     fwd.onclick = () => { stop(); setT(S.t + 0.1); };
     play_.onclick = play;
-    S.bars.push({ box, range, time, read, spec, fills, play: play_ });
+    S.bars.push({ box, range, time, read, spec, fills, alignBox, play: play_ });
     setT(S.t);
     return box;
   }
@@ -256,6 +296,6 @@
     S.bars = [];
   }
 
-  const api = { reset, attachPage, makeBar, setT, active: () => !!S.data, at, state, positions, readout, gaugeSpec, gaugeValues };
+  const api = { reset, attachPage, makeBar, setT, active: () => !!S.data, at, state, positions, readout, gaugeSpec, gaugeValues, cmpTime, sectorNo, setAlign: (v) => { S.align = !!v; } };
   if (typeof window !== "undefined") window.RideScrub = api;
 })();

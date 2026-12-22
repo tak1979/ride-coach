@@ -12,7 +12,7 @@ import matplotlib
 import numpy as np
 from matplotlib import font_manager
 
-from . import aerial
+from . import aerial, sectors
 from .fonts import find_japanese_font
 from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, to_xy
@@ -314,6 +314,20 @@ def _scrub_lap(ch):
             "ay": _series(ch.get("ay"), 2), "ax": _series(ch.get("ax"), 2), "len": round(float(ch["s"][-1]), 1)}
 
 
+def _sector_marks(ref, cmp):
+    """Lap time of each sector end (the course's gates) on both laps, for 「揃える」; None unless the course has
+    gates and both laps cross every one of them."""
+    if cmp is None or "lat" not in ref or "lat" not in cmp:
+        return None
+    _, gates = sectors.gates_for(ref["lat"], ref["lon"])
+    if not gates:
+        return None
+    a, b = sectors.lap_marks(ref, gates), sectors.lap_marks(cmp, gates)
+    if None in a or None in b:
+        return None
+    return {"ref": a, "cmp": b}
+
+
 def scrub_data(ref, cmp, ref_label, cmp_label, boxes):
     """What the page's seek bar needs: the analysed lap (and the comparison lap) by lap time, and where each
     graph sits on each page. The bar runs over the time within the lap, 0 .. the lap's length in seconds; the
@@ -322,6 +336,7 @@ def scrub_data(ref, cmp, ref_label, cmp_label, boxes):
     return {"ref": {**_scrub_lap(ref), "label": ref_label},
             "cmp": {**_scrub_lap(cmp), "label": cmp_label} if cmp is not None else None,
             "colors": {"ref": REF_COLOR, "cmp": CMP_COLOR},
+            "marks": _sector_marks(ref, cmp),
             "pages": boxes}
 
 

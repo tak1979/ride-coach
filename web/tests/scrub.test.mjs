@@ -94,6 +94,19 @@ test("gauges: rpm and throttle only, one scale for both laps, rpm only when the 
   assert.equal(S.gaugeValues({ ...withRpm, cmp: null }, 4, spec)[0][1], null);
 });
 
+test("揃える: with sector marks each sector of the comparison lap is stretched onto the analysed lap's", () => {
+  const m = { ...data, marks: { ref: [2, 6], cmp: [1, 6] } };      // ref laps: 0-2-6-10, cmp: 0-1-6-8
+  S.setAlign(false);
+  close(S.cmpTime(m, 1), 1);                                         // off: the same lap time
+  S.setAlign(true);
+  close(S.cmpTime(m, 0), 0); close(S.cmpTime(m, 2), 1);              // the first gate meets
+  close(S.cmpTime(m, 4), 3.5); close(S.cmpTime(m, 6), 6);            // halfway through sector 2 and its end
+  close(S.cmpTime(m, 10), 8);                                        // both laps end together
+  assert.equal(S.sectorNo(m, 1), 1); assert.equal(S.sectorNo(m, 2), 2); assert.equal(S.sectorNo(m, 7), 3);
+  assert.equal(S.cmpTime({ ...data }, 4), 4);                        // no marks: unchanged
+  S.setAlign(false);
+});
+
 test("reset() with no usable data turns the bar off", () => {
   S.reset(null);
   assert.equal(S.active(), false);
