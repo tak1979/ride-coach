@@ -385,11 +385,32 @@ async function saveSettings() {
   await updateTeacherKappaNote();
 }
 
+// ---------- aerial photo of the course (corner pages) ----------
+// The stored picture of this course goes into Python's file area once; without it (offline the first time) the
+// report is drawn as before. It comes from this site (ride_report/aerial/), not from the map service.
+const AERIAL_DIR = "/home/pyodide/ride_report/aerial";
+const aerialLoaded = new Set();
+async function ensureAerial(photo) {
+  if (!photo || aerialLoaded.has(photo.file) || !S.py) return;
+  try {
+    S.py.FS.mkdirTree(AERIAL_DIR);
+    if (!aerialLoaded.has("index.json")) {
+      S.py.FS.writeFile(`${AERIAL_DIR}/index.json`, new Uint8Array(await (await fetch(v("ride_report/aerial/index.json"))).arrayBuffer()));
+      aerialLoaded.add("index.json");
+    }
+    const res = await fetch(v(`ride_report/aerial/${photo.file}`));
+    if (!res.ok) return;
+    S.py.FS.writeFile(`${AERIAL_DIR}/${photo.file}`, new Uint8Array(await res.arrayBuffer()));
+    aerialLoaded.add(photo.file);
+  } catch (e) { /* no photo: the report is drawn without it */ }
+}
+
 // ---------- analysis ----------
 async function runAnalysis(withPdf) {
   const run = cur();
   if (!run || !S.ready) return;
   await saveSettings();
+  await ensureAerial(S.info && S.info.aerial);
   const st = run.settings;
   const c = compareTarget();
   const opts = { lang: "ja", vehicle: await vehicleData(st.vehicle), rider: st.rider ? await riderData(st.rider) : null, main_no: null, compare: { kind: c.kind === "auto" ? "auto" : "teacher" }, pdf: !!withPdf, image_format: "svg" };

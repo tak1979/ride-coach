@@ -12,6 +12,7 @@ import matplotlib
 import numpy as np
 from matplotlib import font_manager
 
+from . import aerial
 from .fonts import find_japanese_font
 from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, to_xy
@@ -64,7 +65,9 @@ def inspect(csv_text):
     """Quick look at a log (fills the lap pickers): laps, best lap, which channels exist."""
     df, laps, _ = _load(csv_text)
     best = best_lap(laps)
+    photo = aerial.find(df.lat.values, df.lon.values)   # a stored aerial photo of this course (the page loads its file)
     return json.dumps({
+        "aerial": {"id": photo["id"], "file": photo["file"]} if photo else None,
         "rows": int(len(df)),
         "preset": df.attrs.get("preset"),
         "has_rpm": "rpm" in df,

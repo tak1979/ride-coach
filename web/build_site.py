@@ -91,6 +91,11 @@ def build(out, font_cache=None):
     for p in py:
         shutil.copy(p, pkg / p.name)
     (out / "pyfiles.json").write_text(json.dumps([p.name for p in py]), encoding="utf-8")
+    # the stored aerial photos of the courses (GSI tiles): the page loads the one for the log's course, on demand
+    aer = pkg / "aerial"
+    aer.mkdir()
+    for p in sorted((ROOT / "analysis" / "ride_report" / "aerial").glob("*")):
+        shutil.copy(p, aer / p.name)
 
     for kind in ("vehicles", "riders"):
         d = out / kind

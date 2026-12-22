@@ -21,6 +21,9 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
                  "vendor/LICENSE-mediabunny.txt", "ride_report/video.py"):  # the video page
         assert (out / name).exists(), name
     assert (out / "scrub.js").exists()  # the seek bar on the analysis page
+    idx = json.loads((out / "ride_report" / "aerial" / "index.json").read_text(encoding="utf-8"))  # corner-page photos
+    assert len(idx["courses"]) >= 5 and all((out / "ride_report" / "aerial" / c["file"]).exists() for c in idx["courses"])
+    assert not any(f.endswith((".jpg", ".json")) for f in json.loads((out / "pyfiles.json").read_text()))
     for name in ("index.html", "app.js", "sw.js", "video.html", "video.js"):  # build stamp filled in everywhere
         assert "__BUILD__" not in (out / name).read_text(encoding="utf-8"), name
     files = json.loads((out / "pyfiles.json").read_text())

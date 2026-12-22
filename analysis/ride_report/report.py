@@ -15,9 +15,11 @@ import numpy as np  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
 from matplotlib.legend_handler import HandlerTuple  # noqa: E402
+import matplotlib.patheffects as pe  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.patches import Rectangle  # noqa: E402
 
+from . import aerial  # noqa: E402
 from .courses import find_course, missing_registered, name_corners, numbering_text  # noqa: E402
 from .geo import lateral_g, long_g, samples_for, smooth, to_xy  # noqa: E402
 from .laps import REASONS, best_lap, compare_lap, fmt_time, reason_text  # noqa: E402
@@ -992,11 +994,13 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     # ---- left: the riding line around the corner
     # map on the left, the legend in a column between the map and the graphs, graphs on the right
     ax = fig.add_axes([0.035, 0.32, 0.33, 0.57])
+    photo = aerial.find(ref["lat"], ref["lon"])   # a stored aerial photo of this course, or None
     win = lambda s: (s >= s0 - back) & (s <= s0 + ahead)
     for o in others:
         os_ = o["s"] * (ref["s"][-1] / o["s"][-1])
         m = win(os_)
-        ax.plot(o["x"][m], o["y"][m], color="#bdbdbd", lw=0.7, zorder=1)
+        ax.plot(o["x"][m], o["y"][m], color="#ffffff" if photo is not None else "#bdbdbd",
+                alpha=0.55 if photo is not None else 1.0, lw=0.7, zorder=1)
     m = win(ref["s"])
     ax.plot(ref["x"][m], ref["y"][m], color=REF_COLOR, lw=2.8, zorder=3, solid_capstyle="round")
     if cmp is not None:
@@ -1023,8 +1027,21 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
     ax.margins(0.08)
     ax.axis("off")
     xl, yl = ax.get_xlim(), ax.get_ylim()
+    if photo is not None:
+        # the aerial photo under the lines, cut to what the map shows (the lines keep their limits)
+        img, ext = aerial.render(photo, ref["origin"], xl, yl)
+        ax.imshow(img, extent=ext, origin="upper", zorder=0, interpolation="bilinear", aspect="equal")
+        ax.set_xlim(xl)
+        ax.set_ylim(yl)
+        ax.text(xl[1] - (xl[1] - xl[0]) * 0.015, yl[0] + (yl[1] - yl[0]) * 0.012, aerial.CREDIT[T["lang"]], ha="right",
+                va="bottom", fontsize=6.5, color=INK, zorder=8, bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
+        halo = [pe.withStroke(linewidth=4.6, foreground="white", alpha=0.85)]
+        for ln in ax.get_lines():
+            if ln.get_zorder() == 3:   # the analysed and compared lap: a white edge so they stand out on the photo
+                ln.set_path_effects(halo)
     sx, sy = xl[0] + (xl[1] - xl[0]) * 0.02, yl[0] + (yl[1] - yl[0]) * 0.02
-    ax.plot([sx, sx + 20], [sy, sy], color=INK, lw=2)
+    ax.plot([sx, sx + 20], [sy, sy], color=INK, lw=2,
+            path_effects=[pe.withStroke(linewidth=4.2, foreground="white")] if photo is not None else None)
     ax.text(sx + 10, sy + (yl[1] - yl[0]) * 0.012, "20 m", ha="center", va="bottom", fontsize=8, color=INK, zorder=8,
             bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
     handles = [Line2D([0], [0], color=REF_COLOR, lw=2.6)]
@@ -1178,7 +1195,10 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
                      ha="right", va="center")
         fig.add_artist(Line2D([x0, cols[2] + 0.01], [y - rh / 2] * 2, lw=0.4, color="#e6e6e6", transform=fig.transFigure))
     lead = T["cd_lead"] if ref.get("throttle_lead") else ""
-    _note(fig, T["cd_note"].format(ref=ref_label.split(" (")[0], lead=lead), y=0.018)
+    note = T["cd_note"].format(ref=ref_label.split(" (")[0], lead=lead)
+    if photo is not None:   # the other laps are drawn white on the photo
+        note = note.replace("灰色の細線", "白い細線").replace("Thin grey", "Thin white")
+    _note(fig, note, y=0.018)
     pdf.savefig(fig)
     plt.close(fig)
 
