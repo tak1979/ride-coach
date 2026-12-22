@@ -118,6 +118,23 @@ test("accelerating: speed 0.15 s later against 0.15 s earlier", () => {
   assert.equal(S.state({ ...data, ref: slowing, cmp: null }, 4).ref.acc, false);
 });
 
+test("bike icon: heading from the track, lean from lateral G, filled when speeding up, tag only for the teacher", () => {
+  close(S.heading(data.ref, 4), 0);                                   // the fixture runs due east
+  const xs = (shapes) => shapes.filter(([n]) => n === "polygon").flatMap(([, a]) => a.points.split(" ").map((p) => p.split(",").map(Number)));
+  const size = (p) => [Math.max(...p.map((q) => q[0])) - Math.min(...p.map((q) => q[0])), Math.max(...p.map((q) => q[1])) - Math.min(...p.map((q) => q[1]))];
+  const upright = S.bikeShapes(0, 0, 0, 0, "#E8590C", true, 100, false);
+  const [len] = size(xs(upright));
+  assert.ok(len > 200 && len < 215, `length ${len}`);                // about 2.08 m at 100 units per metre
+  const mid = (p) => (Math.max(...p.map((q) => q[1])) + Math.min(...p.map((q) => q[1]))) / 2;
+  assert.ok(Math.abs(mid(xs(upright))) < 1);
+  assert.ok(mid(xs(S.bikeShapes(0, 0, 0, 1, "#E8590C", true, 100, false))) > 20);    // left corner: the wheels stay outside (screen down)
+  assert.ok(mid(xs(S.bikeShapes(0, 0, 0, -1, "#E8590C", true, 100, false))) < -20);
+  assert.ok(upright.some(([, a]) => a.fill === "#E8590C"));
+  assert.ok(!S.bikeShapes(0, 0, 0, 0, "#E8590C", false, 100, false).some(([, a]) => a.fill === "#E8590C"));
+  assert.ok(!upright.some(([, a]) => a.text === "教"));
+  assert.ok(S.bikeShapes(0, 0, 0, 0, "#1F4E9E", true, 100, true).some(([, a]) => a.text === "教"));
+});
+
 test("reset() with no usable data turns the bar off", () => {
   S.reset(null);
   assert.equal(S.active(), false);
