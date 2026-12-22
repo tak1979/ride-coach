@@ -78,6 +78,7 @@ async function initEngine() {
     py.runPython("import sys, json\nsys.path.insert(0, '/home/pyodide')\nfrom ride_report import webapi");
     py.globals.set("_fonts", JSON.stringify(fonts.map((f) => `/home/pyodide/fonts/${f}`)));
     const name = py.runPython("webapi.setup_fonts(_fonts)");
+    await loadAerialIndex(py);
     S.py = py;
     S.ready = true;
     S.fontName = name;
@@ -390,14 +391,15 @@ async function saveSettings() {
 // report is drawn as before. It comes from this site (ride_report/aerial/), not from the map service.
 const AERIAL_DIR = "/home/pyodide/ride_report/aerial";
 const aerialLoaded = new Set();
+async function loadAerialIndex(py) {   // small; at start, so inspect can name the course before its picture is loaded
+  try {
+    py.FS.mkdirTree(AERIAL_DIR);
+    py.FS.writeFile(`${AERIAL_DIR}/index.json`, new Uint8Array(await (await fetch(v("ride_report/aerial/index.json"))).arrayBuffer()));
+  } catch (e) { /* no photos: reports are drawn without */ }
+}
 async function ensureAerial(photo) {
   if (!photo || aerialLoaded.has(photo.file) || !S.py) return;
   try {
-    S.py.FS.mkdirTree(AERIAL_DIR);
-    if (!aerialLoaded.has("index.json")) {
-      S.py.FS.writeFile(`${AERIAL_DIR}/index.json`, new Uint8Array(await (await fetch(v("ride_report/aerial/index.json"))).arrayBuffer()));
-      aerialLoaded.add("index.json");
-    }
     const res = await fetch(v(`ride_report/aerial/${photo.file}`));
     if (!res.ok) return;
     S.py.FS.writeFile(`${AERIAL_DIR}/${photo.file}`, new Uint8Array(await res.arrayBuffer()));

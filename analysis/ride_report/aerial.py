@@ -30,7 +30,7 @@ def index():
         try:
             _index = json.loads((DIR / "index.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            _index = {"courses": []}
+            return {"courses": []}   # not loaded yet (the web page writes it at start): ask again next time
     return _index
 
 
@@ -38,8 +38,10 @@ def _have(entry):
     return (DIR / entry["file"]).exists()
 
 
-def find(lat, lon):
-    """The stored photo whose area holds the middle (median position) of a log, or None."""
+def find(lat, lon, need_file=True):
+    """The stored photo whose area holds the middle (median position) of a log, or None.
+
+    need_file=False names the course even when its picture is not loaded yet (the web page asks first, then loads it)."""
     lat = np.asarray(lat, dtype=float)
     lon = np.asarray(lon, dtype=float)
     ok = np.isfinite(lat) & np.isfinite(lon) & ((lat != 0) | (lon != 0))
@@ -48,7 +50,7 @@ def find(lat, lon):
     mlat, mlon = float(np.median(lat[ok])), float(np.median(lon[ok]))
     for c in index()["courses"]:
         s, n, w, e = c["bounds"]
-        if s <= mlat <= n and w <= mlon <= e and _have(c):
+        if s <= mlat <= n and w <= mlon <= e and (_have(c) or not need_file):
             return c
     return None
 

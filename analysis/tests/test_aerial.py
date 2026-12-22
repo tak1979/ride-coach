@@ -97,3 +97,12 @@ def test_corner_pages_carry_the_photo_only_on_a_stored_course():
     assert all("<image" in s for s in on)
     assert not off
     assert not any("cyberjapandata" in s for s in on)   # the picture is embedded, no link out to the tile server
+
+
+def test_course_is_named_before_its_picture_is_loaded(monkeypatch):
+    # the web page asks inspect first and loads the picture afterwards, so find() must not need the file then
+    monkeypatch.setattr(aerial, "_have", lambda entry: False)
+    la, lo = COURSES["okegawa"]
+    assert aerial.find([la], [lo]) is None
+    assert aerial.find([la], [lo], need_file=False)["id"] == "okegawa"
+    assert json.loads(webapi.inspect(_okegawa_csv()))["aerial"]["id"] == "okegawa"

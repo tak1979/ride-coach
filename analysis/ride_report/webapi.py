@@ -65,7 +65,7 @@ def inspect(csv_text):
     """Quick look at a log (fills the lap pickers): laps, best lap, which channels exist."""
     df, laps, _ = _load(csv_text)
     best = best_lap(laps)
-    photo = aerial.find(df.lat.values, df.lon.values)   # a stored aerial photo of this course (the page loads its file)
+    photo = aerial.find(df.lat.values, df.lon.values, need_file=False)   # a stored aerial photo of this course (the page loads its file)
     return json.dumps({
         "aerial": {"id": photo["id"], "file": photo["file"]} if photo else None,
         "rows": int(len(df)),
