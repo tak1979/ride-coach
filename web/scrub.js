@@ -26,17 +26,17 @@
 
   /** Sector ends as lap times: [0, ...gate crossings, lap end]. */
   const edges = (m, T) => [0].concat(m, [T]);
-  /** The comparison lap's own time for the analysed lap's time t. With 「揃える」 on (and sector marks present) each
-   *  sector of the comparison lap is stretched onto the same sector of the analysed lap, so the two are at the
-   *  same place of the course at the same moment of the bar; otherwise the two run on the same lap time. */
+  /** The comparison lap's own time for the analysed lap's time t. With 「揃える」 on (and sector marks present) the
+   *  comparison lap starts each sector together with the analysed lap and then runs at its own pace (no stretching);
+   *  if it gets to the end of its sector first, it waits there for the analysed lap's next sector start.
+   *  Off: both run on the same lap time. */
   function cmpTime(data, t) {
     if (!S.align || !data.marks || !data.cmp) return t;
     const r = edges(data.marks.ref, data.ref.t[data.ref.t.length - 1]);
     const c = edges(data.marks.cmp, data.cmp.t[data.cmp.t.length - 1]);
-    for (let k = 0; k < r.length - 1; k++) {
-      if (t < r[k + 1]) return c[k] + (t - r[k]) * (c[k + 1] - c[k]) / (r[k + 1] - r[k]);
-    }
-    return c[c.length - 1] + (t - r[r.length - 1]);
+    let k = 0;
+    while (k < r.length - 2 && t >= r[k + 1]) k++;
+    return Math.min(c[k] + (t - r[k]), c[k + 1]);
   }
   /** Which sector (1..) the analysed lap is in at time t, or null without marks. */
   function sectorNo(data, t) {
@@ -233,7 +233,7 @@
       lab.className = "alignchk";
       alignBox = document.createElement("input");
       alignBox.type = "checkbox"; alignBox.checked = S.align;
-      lab.append(alignBox, "揃える（セクターごとに位置を合わせる）");
+      lab.append(alignBox, "揃える（セクターの開始を合わせる）");
       alignBox.onchange = () => {
         S.align = alignBox.checked;
         for (const b of S.bars) if (b.alignBox) b.alignBox.checked = S.align;
