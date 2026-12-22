@@ -328,13 +328,13 @@ def _sector_marks(ref, cmp):
     return {"ref": a, "cmp": b}
 
 
-def scrub_data(ref, cmp, ref_label, cmp_label, boxes):
+def scrub_data(ref, cmp, ref_label, cmp_label, boxes, cmp_is_teacher=False):
     """What the page's seek bar needs: the analysed lap (and the comparison lap) by lap time, and where each
     graph sits on each page. The bar runs over the time within the lap, 0 .. the lap's length in seconds; the
     comparison lap is read at the same lap time, and drawn on the distance axes at its own distance scaled to
     the analysed lap's length (as the graphs draw it)."""
     return {"ref": {**_scrub_lap(ref), "label": ref_label},
-            "cmp": {**_scrub_lap(cmp), "label": cmp_label} if cmp is not None else None,
+            "cmp": {**_scrub_lap(cmp), "label": cmp_label, "teacher": bool(cmp_is_teacher)} if cmp is not None else None,
             "colors": {"ref": REF_COLOR, "cmp": CMP_COLOR},
             "marks": _sector_marks(ref, cmp),
             "pages": boxes}
@@ -410,7 +410,7 @@ def analyze(csv_text, options_json):
         _, ref, ref_label, cmp, cmp_label = pick_channels(TEXT[lang], df, laps, compare_no, origin,
                                                           **{k: v for k, v in kw.items() if k != "vehicles"})
         if fmt == "svg":
-            scrub = scrub_data(ref, cmp, ref_label, cmp_label, boxes)
+            scrub = scrub_data(ref, cmp, ref_label, cmp_label, boxes, cmp_is_teacher=(kind == "teacher"))
     return json.dumps({
         "pages": [base64.b64encode(b).decode() for b in pages],
         "image_format": fmt,

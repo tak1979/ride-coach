@@ -111,6 +111,13 @@ test("揃える: the comparison lap starts each sector with the analysed lap, at
   S.setAlign(false);
 });
 
+test("accelerating: speed 0.15 s later against 0.15 s earlier", () => {
+  assert.equal(S.accelerating(data.ref, 4), true);                       // the fixture's speed rises with time
+  const slowing = { ...data.ref, speed: data.ref.t.map((v) => 100 - 5 * v) };
+  assert.equal(S.accelerating(slowing, 4), false);
+  assert.equal(S.state({ ...data, ref: slowing, cmp: null }, 4).ref.acc, false);
+});
+
 test("reset() with no usable data turns the bar off", () => {
   S.reset(null);
   assert.equal(S.active(), false);

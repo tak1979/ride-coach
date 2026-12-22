@@ -89,3 +89,8 @@ def test_no_comparison_lap_gives_no_cmp():
 def test_rpm_is_carried_when_the_log_has_it():
     # the sample has no rpm: the series is absent, not zeros
     assert run()["scrub"]["ref"]["rpm"] is None
+
+
+def test_scrub_marks_a_teacher_comparison_lap():
+    cmp = run()["scrub"]["cmp"]
+    assert cmp["teacher"] is False                      # the default comparison is the run's own second-fastest lap
