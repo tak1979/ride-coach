@@ -253,8 +253,8 @@
       const mk = (who) => {
         const color = S.data.colors[who];
         let e;
-        if (b.kind === "dist") e = el("line", { y1: b.bbox[1], y2: b.bbox[3], stroke: color, "stroke-width": who === "ref" ? 1.6 : 1.3, "stroke-dasharray": who === "cmp" ? "5 3" : "none" });
-        else e = el("circle", { r: who === "ref" ? 5 : 4.2, fill: who === "ref" ? color : "#fff", stroke: who === "ref" ? "#fff" : color, "stroke-width": 1.6 });
+        if (b.kind === "dist") e = el("line", { y1: b.bbox[1], y2: b.bbox[3], stroke: color, "stroke-width": who === "ref" ? 1.6 : 1.3 });
+        else e = el("circle", { r: who === "ref" ? 5 : 4.2, fill: color, stroke: "#fff", "stroke-width": 1.6 });
         e.setAttribute("visibility", "hidden");
         g.appendChild(e);
         return e;

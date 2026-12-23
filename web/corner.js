@@ -151,7 +151,7 @@
     });
     $("cvTable").replaceChildren(head, ...rows);
     $("cvKey").replaceChildren(...view.marks.map(([mk, text]) => make("li", "", `${{ v: "▼", s: "■", o: "●", "*": "★", D: "◆", P: "✚" }[mk] || mk} ${text}`)),
-      make("li", "", "走行ラインは、実線＝加速・点線＝減速"), make("li", "", "丸と記号は、塗り＝解析した周・白抜き＝比較周（走っている丸の白抜きは減速中）"));
+      make("li", "", "走行ラインは、実線＝加速・点線＝減速"), make("li", "", "色は、オレンジ＝解析した周・青＝比較周。走っている丸は、塗り＝加速・白抜き＝減速"));
 
     for (const svg of [at.mapSvg, ...GRAPHS.map((id) => $(id).firstChild)]) RideScrub.attachPage(svg, i);
     $("cvBar").replaceChildren(RideScrub.makeBar({ range: win }));

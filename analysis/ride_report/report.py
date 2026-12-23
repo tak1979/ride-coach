@@ -39,6 +39,7 @@ REF_BAR = "#F5B78A"      # analysed lap: the other valid laps' bars
 CMP_COLOR = "#1F4E9E"    # compared lap / teacher
 CMP_THR = "#5B9BD5"      # compared lap: throttle (dashed)
 THR_LS = (0, (4, 1.6))   # throttle dash
+CMP_MARK = 1.3           # the compared lap's control-point marks, drawn under the analysed lap's
 RED = "#b30000"          # takeaways and gaps
 INK = "#1d1d1f"
 MUTE = "#666666"
@@ -117,7 +118,7 @@ TEXT = {
         "cd_vmin": "最低速 [km/h]", "cd_off_lean": "閉じる→寝かし始め [m]", "cd_lean_in": "寝かし始め→インの点 [m]",
         "cd_peak": "横Gピーク [G]", "cd_inr": "インの点の旋回半径 [m]", "cd_open_in": "開け始め−インの点 [m]（−＝手前）",
         "cd_open_ratio": "開け始めの横G（ピーク比）[%]", "cd_add_t": "開け始め→開け足し [秒]",
-        "cd_note": "オレンジ系・記号の塗り＝{ref}、青系・白抜き＝比較。走行ラインの実線＝加速、点線＝減速。灰色の細線＝ほかの有効な周の走行ライン（コース幅の使い方の目安）。"
+        "cd_note": "オレンジ系＝{ref}、青系＝比較（記号も同じ色）。走行ラインの実線＝加速、点線＝減速。灰色の細線＝ほかの有効な周の走行ライン（コース幅の使い方の目安）。"
                    "寝かし始め＝横Gのピークから手前へ戻って 0.3 G に達した点、インの点＝旋回半径（速度²÷横G）が最小の点、開け足し＝開度20%以上が8m続く最初の点。"
                    "位置は GPS（約1 m の誤差）、横G・半径は推定値。ブレーキ操作はデータにない{lead}",
         "cd_off_far": "◀ 閉じた位置はこの図より手前\n（最低速の点の {d:.0f} m 手前）",
@@ -180,7 +181,7 @@ TEXT = {
         "cd_vmin": "Slowest [km/h]", "cd_off_lean": "Close -> lean-in [m]", "cd_lean_in": "Lean-in -> in-point [m]",
         "cd_peak": "Lateral G peak [G]", "cd_inr": "Radius at in-point [m]", "cd_open_in": "Open - in-point [m] (- = before)",
         "cd_open_ratio": "Lat. G at open / peak [%]", "cd_add_t": "Open -> open further [s]",
-        "cd_note": "Orange / filled marks = {ref}, blue / hollow = compared. Riding line: solid = speeding up, dashed = slowing. Thin grey = the other valid laps (how much of the track width is used). Lean-in = walking back from the lateral-G peak, where it reaches 0.3 G; in-point = smallest "
+        "cd_note": "Orange = {ref}, blue = compared (marks in the same colours). Riding line: solid = speeding up, dashed = slowing. Thin grey = the other valid laps (how much of the track width is used). Lean-in = walking back from the lateral-G peak, where it reaches 0.3 G; in-point = smallest "
                    "path radius (speed^2 / lateral G); opens further = first point with throttle >= 20% for 8 m. Positions from GPS (about 1 m "
                    "error), lateral G and radius estimated. Brake input is not logged{lead}",
         "cd_off_far": "< throttle closed before this view\n({d:.0f} m before the slowest point)",
@@ -1030,8 +1031,8 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
             if v is None or not (s0 - back <= v <= s0 + ahead):
                 continue
             x, y = _at(ch, [v], s)
-            ax.plot(x, y, mk, ms=ms, mfc=col if filled else "white", mec="white" if filled else col,
-                    mew=1.2 if filled else 1.8, zorder=6 if filled else 5)
+            ax.plot(x, y, mk, ms=ms if filled else ms * CMP_MARK, mfc=col, mec="white", mew=1.2,
+                    zorder=6 if filled else 5)
     # riding direction and a 20 m scale bar
     i0 = int(np.flatnonzero(m)[0])
     i1 = min(i0 + 6, len(ref["x"]) - 1)
@@ -1107,8 +1108,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         rr.plot(x[mm], rad[mm], color=col, lw=lw)
         if r.get(pre + "in_r") is not None:
             rmax = max(rmax, min(200.0, 4 * r[pre + "in_r"]))
-        mk = dict(mfc=col if filled else "white", mec="white" if filled else col, mew=1.0 if filled else 1.5,
-                  lw=0, zorder=6, clip_on=False)
+        mk = dict(mfc=col, mec="white", mew=1.0, lw=0, zorder=6 if filled else 5.5, clip_on=False)
         for key, marker, ms, _ in MARKS:
             v = r.get(pre + key)
             if v is None or not (-back <= v - s0 <= ahead):
@@ -1123,7 +1123,7 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
                 tgt, yv = gg, np.interp(v, s, _abs_g(ch))
             else:
                 continue
-            tgt.plot([v - s0], [yv], marker, ms=ms * 0.8, **mk)
+            tgt.plot([v - s0], [yv], marker, ms=ms * (0.8 if filled else 0.8 * CMP_MARK), **mk)
             if filled:
                 for axx in axs:
                     axx.axvline(v - s0, color="#bbbbbb", lw=0.6, ls="--", zorder=0)
