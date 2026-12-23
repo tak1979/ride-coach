@@ -78,12 +78,12 @@ def test_phones_keep_the_report_text_at_its_size():
 
 
 def test_lap_pickers_and_built_in_teachers_in_the_list():
-    """The analysed and compared laps can be chosen (automatic = as the 教師データ tick says); built-in teachers are rows."""
+    """The analysed and compared laps can be chosen (automatic = as the chosen 教師データ says); built-in teachers are rows."""
     web = ROOT.parent / "web"
     html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
     assert 'id="lapSel"' in html and 'id="cmpSel"' in html and 'id="cmpNote"' in html
-    assert "main_no: pickedLap()" in js and 'id="bestOnly" checked' in html
-    assert 'li.className = "builtin"' in js and "for (const b of S.teachers)" in js
+    assert "picked = pickedLap()" in js and "main_no: picked" in js and 'id="bestOnly" checked' in html
+    assert 'el("li", "builtin")' in js and "for (const b of S.teachers)" in js
     # no sample on the page (the made-up log stays in analysis/sample/ for the tests and the CLI)
     assert "sampleBtn" not in html and "sampleBtn" not in js and "sample/" not in js
 

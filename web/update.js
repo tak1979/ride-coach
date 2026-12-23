@@ -18,7 +18,7 @@
     const bar = document.createElement("div");
     bar.id = "updateBar";
     bar.setAttribute("role", "status");
-    bar.style.cssText = "position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));z-index:20;display:flex;gap:10px;"
+    bar.style.cssText = "position:fixed;left:8px;right:8px;bottom:calc(8px + var(--runbar,0px) + env(safe-area-inset-bottom,0px));z-index:20;display:flex;gap:10px;"
       + "align-items:center;justify-content:space-between;padding:10px 12px;border-radius:8px;background:#1a2530;color:#e8eef4;"
       + "border:1px solid #f0a030;box-shadow:0 4px 12px #000a;font-size:.9rem";
     const text = document.createElement("span");

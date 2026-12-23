@@ -40,19 +40,63 @@
   .banner.warn { background:#3a2c10; border:1px solid var(--warn); }
   .banner.ok { background:#12301f; border:1px solid var(--ok); }
   .banner.err { background:#3a1616; border:1px solid var(--bad); }
-  ul.runs { list-style:none; margin:0; padding:0; }
-  ul.runs li { border:1px solid var(--line); border-radius:8px; padding:8px 10px; margin:6px 0; display:flex; gap:8px; align-items:center; }
-  ul.runs li.sel { border-color:var(--acc); background:#1d3145; }
-  ul.runs li .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  ul.runs button { min-height:40px; padding:6px 10px; }
-  ul.runs label.tick { display:flex; align-items:center; gap:6px; margin:0; min-height:40px; padding:0 8px; border:1px solid var(--line); border-radius:8px; font-size:.85rem; color:var(--dim); white-space:nowrap; cursor:pointer; }
-  ul.runs label.tick input { width:20px; height:20px; margin:0; }
-  ul.runs label.pick input { accent-color:var(--acc); }
-  ul.runs label.pick.on { color:var(--acc); border-color:var(--acc); font-weight:700; }
-  ul.runs label.teacher input { accent-color:var(--warn); }
-  ul.runs .badge { font-size:.75rem; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:2px 6px; white-space:nowrap; }
-  ul.runs label.teacher.on { color:var(--warn); border-color:var(--warn); font-weight:700; }
-  @media (max-width:420px) { ul.runs li { flex-wrap:wrap; } ul.runs li .name { flex-basis:100%; } ul.runs li .del { margin-left:auto; } }
+  [hidden] { display:none !important; }
+  .vh { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  /* header: the "⋯" menu (backup); the dot = changes not exported yet */
+  header { position:relative; }
+  header .top { display:flex; align-items:center; gap:8px; justify-content:space-between; }
+  .icon { position:relative; flex:0 0 auto; min-width:44px; padding:0 10px; font-size:1.3rem; line-height:1; }
+  #menuBtn.dot::after { content:""; position:absolute; top:5px; right:5px; width:11px; height:11px; border-radius:50%; background:var(--warn); }
+  #menu { position:absolute; right:12px; top:58px; z-index:9; width:min(19rem, calc(100vw - 24px)); background:var(--card); border:1px solid var(--acc); border-radius:10px; padding:8px; box-shadow:0 8px 20px #000a; }
+  #menu button { width:100%; text-align:left; margin-top:6px; }
+  #menu .dim.warn, #backupState.warn { color:var(--warn); }
+  /* run list: one run = one row, newest first */
+  button.wide { width:100%; font-weight:700; border-color:var(--acc); color:var(--acc); }
+  ul.runs { list-style:none; margin:8px 0; padding:0; }
+  ul.runs li { display:flex; flex-wrap:wrap; gap:6px; align-items:stretch; margin:6px 0; }
+  ul.runs li.builtin { border:1px solid var(--line); border-radius:8px; padding:6px 10px; align-items:center; }
+  .pickrun { flex:1; min-width:0; display:flex; align-items:center; gap:10px; text-align:left; padding:8px 10px; }
+  .pickrun .mark { flex:0 0 auto; width:20px; height:20px; border-radius:50%; border:2px solid var(--dim); }
+  .pickrun .txt { flex:1; min-width:0; display:block; }
+  .pickrun b, .pickrun small { display:block; overflow-wrap:anywhere; }
+  .pickrun small { color:var(--dim); font-size:.82rem; }
+  .pickrun em { flex:0 0 auto; font-style:normal; font-size:.8rem; color:var(--acc); font-weight:700; }
+  li.sel .pickrun { border-color:var(--acc); background:#1d3145; }
+  li.sel .mark { border-color:var(--acc); background:radial-gradient(circle, var(--acc) 0 5px, transparent 6px); }
+  .badge { display:inline-block; font-size:.72rem; font-weight:400; color:var(--dim); border:1px solid var(--line); border-radius:6px; padding:0 6px; white-space:nowrap; vertical-align:1px; }
+  .badge.teacher { color:var(--warn); border-color:var(--warn); }
+  .rowmenu { flex-basis:100%; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; align-items:center; }
+  .rowmenu .dim { flex-basis:100%; overflow-wrap:anywhere; }
+  li.builtin .name { flex:1; min-width:0; font-size:.85rem; }
+  li.builtin label.tick { display:flex; align-items:center; gap:6px; margin:0; min-height:40px; font-size:.85rem; white-space:nowrap; cursor:pointer; }
+  li.builtin label.tick input { width:20px; height:20px; margin:0; accent-color:var(--warn); }
+  li.builtin label.tick.on { color:var(--warn); font-weight:700; }
+  /* conditions: a summary; the choices open with 「変更」 */
+  .head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
+  .head h2 { margin:0; }
+  #condSummary { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; font-size:.92rem; }
+  #condSummary dt { color:var(--dim); }
+  #condSummary dd { margin:0; }
+  #condEdit { border-top:1px solid var(--line); margin-top:10px; }
+  /* the run button, fixed to the bottom of the screen while there is something to run */
+  #runBar { position:fixed; left:0; right:0; bottom:0; z-index:8; background:var(--bg); border-top:1px solid var(--line); padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px)); }
+  #runBar > * { max-width:876px; margin-left:auto; margin-right:auto; }
+  #runBar button { display:block; width:100%; min-height:48px; }
+  #runBar .banner { margin-top:0; margin-bottom:8px; }
+  #runMsg:not(:empty) { margin-bottom:6px; text-align:center; }
+  /* result: corner numbers, コピー and PDF stay at the top */
+  #resultHead { position:sticky; top:0; z-index:6; background:var(--card); margin:0 -12px; padding:6px 12px; border-bottom:1px solid var(--line); }
+  #resultNav { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; max-height:148px; overflow-y:auto; }
+  #resultNav button { min-width:0; padding:0; font-size:.95rem; white-space:nowrap; }
+  #resultNav #copyTop { grid-column:span 2; }
+  #resultMsg:not(:empty) { margin-top:4px; }
+  #resultMsg.bad { color:var(--bad); }
+  #staleBar button { display:block; width:100%; margin-top:8px; }
+  .pages.stale { opacity:.4; }
+  textarea.stale { opacity:.5; }
+  #resultBox .scrubbar { top:var(--navh, 0px) !important; }
+  .pages .page { scroll-margin-top:var(--jump, 8px); }
+  @media (orientation:landscape) and (max-height:500px) { #resultHead { position:static; } }
   .pages { display:flex; flex-direction:column; gap:12px; }
   .pages .page { border-radius:6px; background:#fff; overflow:hidden; }
   .pages .page svg, .pages .page img { width:100%; height:auto; display:block; }
@@ -86,62 +130,76 @@
 </head>
 <body>
 <header>
-  <h1>YZ250F supermoto 走行解析</h1>
+  <div class="top">
+    <h1>YZ250F supermoto 走行解析</h1>
+    <button id="menuBtn" class="icon" type="button" aria-label="バックアップ" aria-expanded="false" aria-controls="menu">⋯</button>
+  </div>
+  <div id="menu" hidden>
+    <div id="menuStatus" class="dim"></div>
+    <button id="menuExport" type="button">バックアップを書き出す</button>
+    <button id="menuBackup" type="button">バックアップの読み込み・説明</button>
+  </div>
   <div class="dim">データはこの端末のブラウザの中だけで処理します。外には送りません。
     ただし利用状況の集計（GoatCounter）のため、ページを開いた回数と解析を実行した回数だけを数えます。送るのは開いたページのアドレス・参照元・画面幅・ブラウザ名程度で、走行データ・ラップタイム・ファイル名は含みません（Cookie なし）。</div>
   <div class="dim"><a href="video.html" style="color:var(--acc)">▶ 動画にメーターを重ねたオーバーレイ動画を作る（パソコンの Chrome / Edge 向け）</a></div>
 </header>
 <main>
   <div id="persistBanner"></div>
-  <div id="backupBanner"></div>
 
   <section id="engineBox">
     <div id="engineMsg" class="dim">解析エンジンを準備しています（初回は数十秒かかります）…</div>
     <progress id="engineBar" max="100" value="5"></progress>
   </section>
 
-  <section>
-    <h2>1. 走行を選ぶ</h2>
-    <div class="row">
-      <label class="dim" style="margin:0">Drogger の CSV（*_dlogLap.dat.csv）
-        <input id="fileInput" type="file" accept=".csv,text/csv,text/plain" multiple style="display:block;margin-top:6px;color:var(--text)">
-      </label>
-    </div>
+  <section id="runsBox">
+    <h2>走行（新しい順）</h2>
+    <button id="addBtn" class="wide" type="button">＋ CSV を追加</button>
+    <input id="fileInput" class="vh" type="file" accept=".csv,text/csv,text/plain" multiple tabindex="-1" aria-hidden="true">
+    <div class="dim" style="margin-top:4px">Drogger の CSV（*_dlogLap.dat.csv）</div>
+    <div id="addMsg" class="dim" role="status"></div>
     <ul id="runList" class="runs"></ul>
     <div id="runWarn"></div>
-    <div class="dim">「解析する」にチェックした走行を解析します（行をタップしても同じ）。「教師データ」にチェックした走行（組み込みの WRR-tomin・SMR-tomin も選べます）のベストラップと比べます。どちらも1本だけです。教師データにチェックがなければ、同じ走行の2番目に速い周と比べます。解析する周を選ぶには、下の「解析の設定」の「ベストラップ」のチェックを外します。</div>
+    <div class="dim">教師データ（比べる手本）は1本まで。走行の「⋯」か、組み込みの行のチェックで選びます。無ければ、同じ走行の2番目に速い周と比べます。</div>
   </section>
 
   <section id="settingsBox" hidden>
-    <h2>2. 解析の設定</h2>
-    <label for="vehicleSel">車種（解析する走行）</label>
-    <select id="vehicleSel"></select>
-    <div id="vehNote" class="dim"></div>
-    <label for="riderSel">ライダー（κ を上書き）</label>
-    <select id="riderSel"></select>
-    <div id="kappaNote" class="dim"></div>
-    <label class="alignchk"><input type="checkbox" id="bestOnly" checked>ベストラップ</label>
-    <label for="lapSel">解析する周</label>
-    <select id="lapSel"></select>
-    <label for="cmpSel">比較する周</label>
-    <select id="cmpSel"></select>
-    <div id="cmpNote" class="dim"></div>
-    <div id="teacherVehBox" hidden>
-      <label for="teacherVehicleSel">教師データの車種</label>
-      <select id="teacherVehicleSel"></select>
-      <div id="teacherKappaNote" class="dim"></div>
+    <div class="head">
+      <h2>条件</h2>
+      <button id="condBtn" type="button" aria-expanded="false" aria-controls="condEdit">変更</button>
     </div>
-    <div class="row" style="margin-top:14px">
-      <button id="runBtn" class="primary" disabled>解析する</button>
+    <dl id="condSummary"></dl>
+    <div id="condEdit" hidden>
+      <label class="alignchk"><input type="checkbox" id="bestOnly" checked>ベストラップ</label>
+      <label for="lapSel">解析する周</label>
+      <select id="lapSel"></select>
+      <label for="cmpSel">比較する周</label>
+      <select id="cmpSel"></select>
+      <div id="cmpNote" class="dim"></div>
+      <label for="vehicleSel">車種（解析する走行）</label>
+      <select id="vehicleSel"></select>
+      <div id="vehNote" class="dim"></div>
+      <label for="riderSel">ライダー（κ を上書き）</label>
+      <select id="riderSel"></select>
+      <div id="kappaNote" class="dim"></div>
+      <div id="teacherVehBox" hidden>
+        <label for="teacherVehicleSel">教師データの車種</label>
+        <select id="teacherVehicleSel"></select>
+        <div id="teacherKappaNote" class="dim"></div>
+      </div>
+      <div id="infoNote" class="dim" style="margin-top:8px"></div>
     </div>
-    <div id="runMsg" class="dim"></div>
   </section>
 
   <section id="resultBox" hidden>
-    <h2>3. 結果</h2>
-    <div class="row" style="margin-bottom:8px">
-      <button id="pdfBtn">PDF を保存</button>
+    <h2>結果</h2>
+    <div id="resultHead">
+      <nav id="resultNav" aria-label="結果の移動と保存">
+        <button id="copyTop" type="button">コピー</button>
+        <button id="pdfBtn" type="button">PDF</button>
+      </nav>
+      <div id="resultMsg" class="dim" role="status"></div>
     </div>
+    <div id="staleBar" class="banner warn" hidden><span id="staleText"></span><button id="staleBtn" type="button" class="primary"></button></div>
     <div id="scrubHost" hidden>
       <div class="dim">下のバーを動かすと、周のスタートからの時間に合わせて各ページに縦線・点が出て、その時刻の値が見られます（点線・白い点＝比較周を同じ周内の時間で）。</div>
     </div>
@@ -150,12 +208,12 @@
   </section>
 
   <section id="textBox" hidden>
-    <h2>4. ChatGPT に貼る用のテキスト</h2>
+    <h2>ChatGPT に貼る用のテキスト</h2>
     <div class="row" style="margin-bottom:8px"><button id="copyBtn" class="primary">コピー</button><span id="copyMsg" class="dim"></span></div>
     <textarea id="summaryText" readonly></textarea>
   </section>
 
-  <section>
+  <section id="backupBox">
     <h2>バックアップ</h2>
     <div class="dim">走行データはこの端末のブラウザにだけ保存されています。ブラウザのデータを消す・端末を替えると失われるので、ときどき書き出してください。</div>
     <div class="row" style="margin-top:8px">
@@ -164,10 +222,16 @@
         <input id="importInput" type="file" accept=".json,application/json" style="display:block;margin-top:6px;color:var(--text)">
       </label>
     </div>
-    <div id="backupMsg" class="dim"></div>
+    <div id="backupState" class="dim" style="margin-top:8px"></div>
+    <div id="backupMsg" class="dim" role="status"></div>
   </section>
   <div id="buildInfo" class="dim" style="text-align:center"></div>
 </main>
+<div id="runBar" hidden>
+  <div id="runErr" class="banner err" role="alert" hidden></div>
+  <div id="runMsg" class="dim" role="status"></div>
+  <button id="runBtn" class="primary" type="button" disabled>解析する</button>
+</div>
 <div id="viewer"><button id="viewerClose">閉じる</button><div id="viewerBody"></div><div id="viewerBar"></div></div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
 <script src="analytics.js?v=__BUILD__"></script>

@@ -18,8 +18,8 @@ from .gearing import estimate_gear, resolve_kappa
 from .geo import lateral_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate, reason_text
 from .loader import load_text
-from .courses import numbering_text
-from .report import (CMP_COLOR, LEAN_G, REF_COLOR, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
+from .courses import find_course, numbering_text
+from .report import (CMP_COLOR, LEAN_G, MAX_CORNER_PAGES, REF_COLOR, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
                      render_pngs, sector_time_gaps, sector_top_speeds)
 
 
@@ -66,8 +66,10 @@ def inspect(csv_text):
     df, laps, _ = _load(csv_text)
     best = best_lap(laps)
     photo = aerial.find(df.lat.values, df.lon.values, need_file=False)   # a stored aerial photo of this course (the page loads its file)
+    course = find_course(df.lat.values, df.lon.values)
     return json.dumps({
         "aerial": {"id": photo["id"], "file": photo["file"]} if photo else None,
+        "course": course["short"] if course else None,   # for the run list
         "rows": int(len(df)),
         "preset": df.attrs.get("preset"),
         "has_rpm": "rpm" in df,
@@ -340,15 +342,8 @@ def scrub_data(ref, cmp, ref_label, cmp_label, boxes, cmp_is_teacher=False):
             "pages": boxes}
 
 
-def analyze(csv_text, options_json):
-    """Run one analysis.
-
-    options: {lang, title, vehicle, rider, main_no, compare: {kind: auto|lap|teacher|none, no},
-              teacher: {csv, label, vehicle?, rider?, no_throttle?, no_lat_g?}, pdf: bool}
-    The teacher's vehicle (default: the same as the analysed run's) is used for the teacher's gear estimate.
-    Returns JSON: {pages: [base64 PNG], pdf: base64 | null, text, main_no}
-    """
-    o = json.loads(options_json)
+def _prepare(csv_text, o):
+    """The parts analyze and report_pdf share: the log, and what build_report / render_pngs are given."""
     lang = o.get("lang", "ja")
     vehicle, rider = o["vehicle"], o.get("rider")
     df, laps, origin = _load(csv_text)
@@ -392,23 +387,50 @@ def analyze(csv_text, options_json):
         tinfo = {"df": tdf, "vehicle": t.get("vehicle") or vehicle, "rider": t.get("rider")}
         cmp_desc = f"教師データ {t.get('label', '')} のベスト {fmt_time(tbest['time'])}"
     title = o.get("title") or REPORT_TITLE.get(lang, REPORT_TITLE["en"])
+    kw["vehicles"] = (vehicle.get("name"), tinfo["vehicle"].get("name") if tinfo else None)
+    return dict(df=df, laps=laps, origin=origin, lang=lang, vehicle=vehicle, rider=rider, kind=kind, kw=kw,
+                main=main, compare_no=compare_no, cmp_desc=cmp_desc, tinfo=tinfo, title=title)
+
+
+def _pdf_b64(p):
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "r.pdf"
+        build_report(p["df"], p["laps"], path, p["title"], p["lang"], p["compare_no"], p["origin"], **p["kw"])
+        return base64.b64encode(path.read_bytes()).decode()
+
+
+def report_pdf(csv_text, options_json):
+    """Only the PDF of an analysis (same options as analyze): the page makes it from the result on screen."""
+    return json.dumps({"pdf": _pdf_b64(_prepare(csv_text, json.loads(options_json)))})
+
+
+def analyze(csv_text, options_json):
+    """Run one analysis.
+
+    options: {lang, title, vehicle, rider, main_no, compare: {kind: auto|lap|teacher|none, no},
+              teacher: {csv, label, vehicle?, rider?, no_throttle?, no_lat_g?}, pdf: bool}
+    The teacher's vehicle (default: the same as the analysed run's) is used for the teacher's gear estimate.
+    Returns JSON: {pages: [base64 PNG or SVG], pdf: base64 | null, text, main_no, corners, image_format, scrub}
+    """
+    o = json.loads(options_json)
+    p = _prepare(csv_text, o)
+    df, laps, origin, lang, title, kw = (p[k] for k in ("df", "laps", "origin", "lang", "title", "kw"))
+    vehicle, rider, kind, main = (p[k] for k in ("vehicle", "rider", "kind", "main"))
+    compare_no, cmp_desc, tinfo = (p[k] for k in ("compare_no", "cmp_desc", "tinfo"))
     fmt = o.get("image_format", "png")
     if fmt not in ("png", "svg"):
         raise ValueError(f"image_format: {fmt}")
-    kw["vehicles"] = (vehicle.get("name"), tinfo["vehicle"].get("name") if tinfo else None)
     boxes = []
     pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, scrub_out=boxes, **kw)
-    pdf_b64 = None
-    if o.get("pdf"):
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "r.pdf"
-            build_report(df, laps, p, title, lang, compare_no, origin, **kw)
-            pdf_b64 = base64.b64encode(p.read_bytes()).decode()
+    pdf_b64 = _pdf_b64(p) if o.get("pdf") else None
     ref = cmp = None
     scrub = None
+    corners = []
     if main is not None:
         _, ref, ref_label, cmp, cmp_label = pick_channels(TEXT[lang], df, laps, compare_no, origin,
                                                           **{k: v for k, v in kw.items() if k != "vehicles"})
+        # the labels of the corner pages, in page order: they are the last pages of the report
+        corners = [str(r["label"]) for r in lap_corner_rows(ref, cmp)[0][:MAX_CORNER_PAGES]]
         if fmt == "svg":
             scrub = scrub_data(ref, cmp, ref_label, cmp_label, boxes, cmp_is_teacher=(kind == "teacher"))
     return json.dumps({
@@ -418,4 +440,5 @@ def analyze(csv_text, options_json):
         "pdf": pdf_b64,
         "text": summary_text(df, laps, vehicle, rider, main, cmp_desc, ref, cmp, tinfo),
         "main_no": main["no"] if main else None,
+        "corners": corners,
     })

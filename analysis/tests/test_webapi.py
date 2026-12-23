@@ -229,3 +229,31 @@ def test_a_chosen_lap_is_analysed_and_compared_with_the_best_or_another():
     assert "比較先: 同じ走行の最速の周" in auto["text"]
     assert f"周 {best}" in run(compare={"kind": "lap", "no": best})["scrub"]["cmp"]["label"]
     assert run(compare={"kind": "none"})["scrub"]["cmp"] is None
+
+
+def test_inspect_names_the_course_for_the_run_list():
+    assert json.loads(webapi.inspect(SAMPLE))["course"] is None   # the sample is on no registered course
+    lines = SAMPLE.strip().splitlines()
+    head = lines[0].split(",")
+    i, j = head.index("lat"), head.index("lon")
+    rows = [r.split(",") for r in lines[1:]]
+    for r in rows:   # the same loop moved to Okegawa
+        r[i], r[j] = str(float(r[i]) + 35.9734), str(float(r[j]) + 139.525473)
+    text = "\n".join([lines[0]] + [",".join(r) for r in rows]) + "\n"
+    assert json.loads(webapi.inspect(text))["course"] == "桶川"
+
+
+def test_corner_labels_name_the_last_pages():
+    r = run(image_format="svg")
+    assert r["corners"] == ["1", "2", "3", "4"]
+    assert len(r["pages"]) - len(r["corners"]) == 5   # the overview pages come first
+    last = base64.b64decode(r["pages"][-1]).decode()
+    assert "Corner 4" in last
+
+
+def test_report_pdf_alone_uses_the_options_of_the_analysis():
+    o = {"lang": "en", "vehicle": VEHICLE, "rider": None, "compare": {"kind": "none"}}
+    pdf = base64.b64decode(json.loads(webapi.report_pdf(SAMPLE, json.dumps(o)))["pdf"])
+    assert pdf[:5] == b"%PDF-"
+    with pytest.raises(ValueError):
+        webapi.report_pdf(SAMPLE, json.dumps({**o, "main_no": 999}))
