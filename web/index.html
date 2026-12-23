@@ -54,10 +54,6 @@
   button.wide { width:100%; font-weight:700; border-color:var(--acc); color:var(--acc); }
   ul.runs { list-style:none; margin:8px 0; padding:0; }
   ul.runs li { display:flex; flex-wrap:wrap; gap:6px; align-items:stretch; margin:6px 0; }
-  ul.runs li.group { flex-wrap:nowrap; align-items:baseline; gap:8px; margin-top:8px; }
-  ul.runs li.group:first-child { margin-top:0; }
-  li.group h3 { margin:0; font-size:.95rem; min-width:0; overflow-wrap:anywhere; }
-  li.group span { flex:0 0 auto; font-size:.8rem; }
   .pickrun { flex:1; min-width:0; display:flex; align-items:center; gap:10px; text-align:left; padding:8px 10px; }
   .pickrun .mark { flex:0 0 auto; width:20px; height:20px; border-radius:50%; border:2px solid var(--dim); }
   .pickrun .txt { flex:1; min-width:0; display:block; }
@@ -197,11 +193,15 @@
   </section>
 
   <section id="runsBox">
-    <h2>走行（サーキット別）</h2>
+    <h2>走行</h2>
     <button id="addBtn" class="wide" type="button">＋ CSV を追加</button>
     <input id="fileInput" class="vh" type="file" accept=".csv,text/csv,text/plain" multiple tabindex="-1" aria-hidden="true">
     <div class="dim" style="margin-top:4px">Drogger の CSV（*_dlogLap.dat.csv）</div>
     <div id="addMsg" class="dim" role="status"></div>
+    <div id="courseBox" hidden>
+      <label for="courseSel">サーキット</label>
+      <select id="courseSel"></select>
+    </div>
     <ul id="runList" class="runs"></ul>
   </section>
 

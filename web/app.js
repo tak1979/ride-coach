@@ -174,14 +174,13 @@ const el = (tag, className, text) => {
 function renderRunList() {
   const ul = $("runList");
   ul.innerHTML = "";
-  const groupHead = (name, count) => {
-    const li = el("li", "group");
-    li.append(el("h3", "", name));
-    if (count) li.append(el("span", "dim", `${count}本`));
-    ul.appendChild(li);
-  };
-  for (const g of runGroups()) {
-    groupHead(g.name, g.runs.length);
+  // one circuit at a time: the one of the chosen run (or the one shown last, e.g. after a deletion)
+  const groups = runGroups();
+  const g = groups.find((x) => x.runs.some((r) => r.id === S.selId)) || groups.find((x) => x.key === S.course) || groups[0];
+  $("courseBox").hidden = !g;
+  if (g) {
+    S.course = g.key;
+    fillSelect($("courseSel"), groups.map((x) => [x.key, `${x.name}（${x.runs.length}本）`]), g.key);
     for (const r of g.runs) {
       const on = r.id === S.selId, open = r.id === S.openRow;
       const { title, sub } = runLabel(r);
@@ -1007,6 +1006,11 @@ async function boot() {
   document.addEventListener("click", (e) => { if (!$("menu").hidden && !e.target.closest("#menu, #menuBtn")) showMenu(false); });
   $("menuExport").onclick = async () => { showMenu(false); await exportBackup(); };
   $("menuBackup").onclick = () => { showMenu(false); $("backupBox").scrollIntoView({ behavior: "smooth" }); };
+  // choosing a circuit chooses its newest run, so the list and the conditions always belong together
+  $("courseSel").onchange = () => {
+    const g = runGroups().find((x) => x.key === $("courseSel").value);
+    if (g) selectRun(g.runs[0].id);
+  };
   $("condBtn").onclick = () => { showCondEdit($("condEdit").hidden); update(); };
   $("vehicleSel").onchange = async () => { $("vehNote").textContent = ""; await renderRiders(""); await saveSettings(true); };
   $("riderSel").onchange = () => saveSettings(true);
