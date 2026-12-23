@@ -1,6 +1,7 @@
 import base64
 import html
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -275,3 +276,32 @@ def test_corner_views_carry_the_numbers_of_the_corner_pages():
         assert v["crop_x"][0] <= box["bbox"][0] and box["bbox"][2] <= v["crop_x"][1]
     alone = run(image_format="svg", compare={"kind": "none"})
     assert all(len(row) == 2 for row in alone["views"][5]["table"])
+
+
+def test_analysis_page_by_page_is_the_same_report():
+    """The page draws the first pages, then one corner page per call: together they are what analyze returns."""
+    o = {"lang": "en", "vehicle": VEHICLE, "rider": None, "image_format": "svg"}
+    whole = run(image_format="svg")
+    head = json.loads(webapi.analyze_begin(SAMPLE, json.dumps(o)))
+    assert len(head["pages"]) == webapi.HEAD_PAGES and head["total"] == len(whole["pages"])
+    assert len(head["scrub"]["pages"]) == webapi.HEAD_PAGES and head["corners"] == whole["corners"]
+    steps = []
+    while True:
+        step = json.loads(webapi.analyze_next())
+        if step.get("done"):
+            break
+        steps.append(step)
+    assert len(head["pages"]) + len(steps) == head["total"]
+    assert [s["view"]["label"] for s in steps] == head["corners"]
+    assert [s["boxes"] for s in steps] == whole["scrub"]["pages"][webapi.HEAD_PAGES:]
+    assert json.loads(webapi.analyze_next()) == {"done": True}
+    # the PDF still has every page
+    pdf = base64.b64decode(json.loads(webapi.report_pdf(SAMPLE, json.dumps(o)))["pdf"])
+    assert len(re.findall(rb"/Type /Page\b", pdf)) == head["total"]
+
+
+def test_a_log_with_no_lap_is_complete_with_the_first_pages():
+    short = "\n".join(SAMPLE.splitlines()[:120])   # 12 s: not one lap
+    head = json.loads(webapi.analyze_begin(short, json.dumps({"lang": "en", "vehicle": VEHICLE, "image_format": "svg"})))
+    assert head["total"] == len(head["pages"]) == webapi.HEAD_PAGES and head["scrub"] is None
+    assert json.loads(webapi.analyze_next()) == {"done": True}

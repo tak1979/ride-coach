@@ -19,8 +19,8 @@ from .geo import lateral_g, to_xy
 from .laps import best_lap, fmt_time, laps_by_column, laps_by_gate, reason_text
 from .loader import load_text
 from .courses import find_course, numbering_text
-from .report import (CMP_COLOR, LEAN_G, MAX_CORNER_PAGES, REF_COLOR, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
-                     render_pngs, sector_time_gaps, sector_top_speeds)
+from .report import (PngSink, build_steps, CMP_COLOR, LEAN_G, MAX_CORNER_PAGES, REF_COLOR, REPORT_TITLE, TEXT, build_report, find_corners, lap_corner_rows, lap_peaks, pick_channels,
+                     sector_time_gaps, sector_top_speeds)
 
 
 def setup_fonts(paths_json):
@@ -405,14 +405,24 @@ def report_pdf(csv_text, options_json):
     return json.dumps({"pdf": _pdf_b64(_prepare(csv_text, json.loads(options_json)))})
 
 
-def analyze(csv_text, options_json):
-    """Run one analysis.
+# the analysis the page is drawing: the pages after the first ones are asked for one at a time
+HEAD_PAGES = 5   # summary, map, speed, throttle, G-G (or their stand-ins for a log with no lap)
+_job = None
 
-    options: {lang, title, vehicle, rider, main_no, compare: {kind: auto|lap|teacher|none, no},
-              teacher: {csv, label, vehicle?, rider?, no_throttle?, no_lat_g?}, pdf: bool}
-    The teacher's vehicle (default: the same as the analysed run's) is used for the teacher's gear estimate.
-    Returns JSON: {pages: [base64 PNG or SVG], pdf: base64 | null, text, main_no, corners, views, image_format, scrub}
-    """
+
+def analyze_end():
+    """Drop the analysis in progress (if any)."""
+    global _job
+    if _job is not None:
+        _job[1].close()
+        _job = None
+
+
+def analyze_begin(csv_text, options_json):
+    """The first pages of an analysis, with everything else analyze returns. "total" is the number of pages the
+    report will have; get the others with analyze_next(). pages / views / scrub["pages"] hold the first ones only."""
+    global _job
+    analyze_end()
     o = json.loads(options_json)
     p = _prepare(csv_text, o)
     df, laps, origin, lang, title, kw = (p[k] for k in ("df", "laps", "origin", "lang", "title", "kw"))
@@ -421,9 +431,10 @@ def analyze(csv_text, options_json):
     fmt = o.get("image_format", "png")
     if fmt not in ("png", "svg"):
         raise ValueError(f"image_format: {fmt}")
-    boxes, views = [], []
-    pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, scrub_out=boxes, view_out=views, **kw)
-    pdf_b64 = _pdf_b64(p) if o.get("pdf") else None
+    sink = PngSink(110, fmt)
+    steps = build_steps(sink, df, laps, title, lang, compare_no, origin, **kw)
+    for _ in range(HEAD_PAGES):
+        next(steps)
     ref = cmp = None
     scrub = None
     corners = []
@@ -433,14 +444,50 @@ def analyze(csv_text, options_json):
         # the labels of the corner pages, in page order: they are the last pages of the report
         corners = [str(r["label"]) for r in lap_corner_rows(ref, cmp)[0][:MAX_CORNER_PAGES]]
         if fmt == "svg":
-            scrub = scrub_data(ref, cmp, ref_label, cmp_label, boxes, cmp_is_teacher=(kind == "teacher"))
+            scrub = scrub_data(ref, cmp, ref_label, cmp_label, list(sink.scrub), cmp_is_teacher=(kind == "teacher"))
+    _job = (sink, steps)
     return json.dumps({
-        "pages": [base64.b64encode(b).decode() for b in pages],
+        "pages": [base64.b64encode(b).decode() for b in sink.pages],
+        "total": len(sink.pages) + len(corners),
         "image_format": fmt,
         "scrub": scrub,
-        "pdf": pdf_b64,
+        "pdf": _pdf_b64(p) if o.get("pdf") else None,
         "text": summary_text(df, laps, vehicle, rider, main, cmp_desc, ref, cmp, tinfo),
         "main_no": main["no"] if main else None,
         "corners": corners,
-        "views": views,
+        "views": list(sink.views),
     })
+
+
+def analyze_next():
+    """The next page of the analysis begun: {page, boxes, view}, or {done: true} when there is none left."""
+    if _job is None:
+        return json.dumps({"done": True})
+    sink, steps = _job
+    before = len(sink.pages)
+    for _ in steps:
+        break
+    if len(sink.pages) == before:
+        analyze_end()
+        return json.dumps({"done": True})
+    return json.dumps({"page": base64.b64encode(sink.pages[-1]).decode(), "boxes": sink.scrub[-1], "view": sink.views[-1]})
+
+
+def analyze(csv_text, options_json):
+    """Run one analysis.
+
+    options: {lang, title, vehicle, rider, main_no, compare: {kind: auto|lap|teacher|none, no},
+              teacher: {csv, label, vehicle?, rider?, no_throttle?, no_lat_g?}, pdf: bool}
+    The teacher's vehicle (default: the same as the analysed run's) is used for the teacher's gear estimate.
+    Returns JSON: {pages: [base64 PNG or SVG], pdf: base64 | null, text, main_no, corners, views, image_format, scrub}
+    """
+    res = json.loads(analyze_begin(csv_text, options_json))
+    del res["total"]
+    while True:
+        step = json.loads(analyze_next())
+        if step.get("done"):
+            return json.dumps(res)
+        res["pages"].append(step["page"])
+        res["views"].append(step["view"])
+        if res["scrub"]:
+            res["scrub"]["pages"].append(step["boxes"])

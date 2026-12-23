@@ -432,7 +432,7 @@
         setT(S.t);
       });
     }
-    if (S.data.pages.slice(5).some((boxes) => (boxes || []).some((b) => b.kind === "map"))) {   // there are corner pages
+    if (S.data.corners || S.data.pages.slice(5).some((boxes) => (boxes || []).some((b) => b.kind === "map"))) {   // there are corner pages
       bikeBox = check("バイクアイコン", S.bike, (v) => {
         S.bike = v;
         for (const b of S.bars) if (b.bikeBox) b.bikeBox.checked = v;

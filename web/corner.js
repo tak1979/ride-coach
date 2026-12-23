@@ -170,7 +170,7 @@
       GRAPHS.forEach((id) => dragOn($(id)));
     }
     const nav = $("cvNav");
-    const corners = res.corners || [], first = res.pages.length - corners.length;
+    const corners = res.corners || [], first = res.first_corner;
     const overview = make("button", "", "概要");
     overview.type = "button";
     overview.onclick = () => o.toOverview();

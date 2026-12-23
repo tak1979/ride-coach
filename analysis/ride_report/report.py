@@ -1534,9 +1534,23 @@ def _missing_text(T, teacher):
     return (teacher["label"], T["m_sep"].join(what)) if what else None
 
 
-def _build(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False, vehicles=None):
-    with matplotlib.rc_context(STYLE):
-        _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no, teacher, no_compare, vehicles)
+def build_steps(pdf, df, laps, title, lang="ja", compare_no=None, origin=None, main_no=None, teacher=None,
+                no_compare=False, vehicles=None):
+    """Draw the report one page per step (a generator): the web page shows the first pages while the rest are drawn.
+    The style is set for each step only, so nothing else drawn between two steps sees it."""
+    pages = _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no, teacher, no_compare, vehicles)
+    while True:
+        with matplotlib.rc_context(STYLE):
+            try:
+                next(pages)
+            except StopIteration:
+                return
+        yield
+
+
+def _build(pdf, df, laps, title, lang, compare_no, origin, **kw):
+    for _ in build_steps(pdf, df, laps, title, lang, compare_no, origin, **kw):
+        pass
 
 
 def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, teacher=None, no_compare=False,
@@ -1551,6 +1565,7 @@ def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, t
     T = TEXT[lang]
     best = best_lap(laps)
     _page_summary(pdf, T, df, laps, best, title, vehicles, _missing_text(T, teacher))
+    yield
     if best is None:
         ch = lap_channels(df, 0, len(df) - 1, origin)
         fig = plt.figure(figsize=A4_LANDSCAPE)
@@ -1558,23 +1573,32 @@ def _build_pages(pdf, df, laps, title, lang, compare_no, origin, main_no=None, t
         fig.text(0.05, 0.6, T["nolaps"], fontsize=12, wrap=True)
         pdf.savefig(fig)
         plt.close(fig)
+        yield
         _page_map(pdf, T, ch, T["whole"])
+        yield
         _page_speed(pdf, T, ch, T["whole"])
+        yield
         _page_gg_laptimes(pdf, T, ch, [])
+        yield
         return
     main, ref, ref_label, cmp, cmp_label = pick_channels(T, df, laps, compare_no, origin, main_no, teacher, no_compare)
     corners = find_corners(ref)
     rows, ref_x, cmp_x = lap_corner_rows(ref, cmp, corners)
     _page_map(pdf, T, ref, ref_label, cmp, cmp_label, corners)
+    yield
     _page_speed(pdf, T, ref, ref_label, cmp, cmp_label, corners)
+    yield
     _page_throttle_g(pdf, T, ref, ref_label, cmp, cmp_label, corners, rows)
+    yield
     no = 4
     _page_gg_laptimes(pdf, T, ref, laps, no=no)
+    yield
     if rows:
         others = [lap_with_lead_in(df, l["i0"], l["i1"], ref["src"][3]) for l in laps
                   if l.get("valid") and l["no"] != main["no"]][:20]
         for k, r in enumerate(rows[:MAX_CORNER_PAGES], start=1):
             _page_corner_detail(pdf, T, ref_x, ref_label, cmp_x, cmp_label, r, others, no=no + k)
+            yield
 
 
 def build_report(df, laps, out_path, title, lang="ja", compare_no=None, origin=None, **kw):

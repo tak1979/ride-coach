@@ -51,7 +51,7 @@ const touch = () => setMeta("changedAt", Date.now());
 // ---------- state ----------
 const S = { runs: [], teachers: [], selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null,
   shown: null,      // the result on screen: { runId, key, mainNo, opts, csv, name }
-  busy: false, error: "", engineFailed: false, openRow: null, jumpTo: null };
+  busy: false, drawing: null, error: "", engineFailed: false, openRow: null, jumpTo: null };
 
 async function fetchJson(url) { const r = await fetch(v(url)); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
 const vehicleData = async (id) => (S.vehCache[id] ||= await fetchJson(`vehicles/${id}.json`));
@@ -571,6 +571,7 @@ function update() {
     $("staleBtn").textContent = action;
   }
   renderSummary();
+  $("pdfBtn").disabled = S.busy || !S.ready;
   if (mine) measure();
   // the run button is there only while there is something to run
   const bar = $("runBar");
@@ -579,7 +580,9 @@ function update() {
   $("runBtn").disabled = $("staleBtn").disabled = S.busy || !S.ready || !S.info;
   $("runErr").hidden = !S.error;
   $("runErr").textContent = S.error;
-  $("runMsg").textContent = S.busy ? "解析しています…（数秒〜十数秒）"
+  $("resultBox").dataset.drawing = S.drawing ? "1" : "";
+  $("runMsg").textContent = S.drawing ? `コーナーのページを作っています…（${S.drawing.pages.length - S.drawing.first_corner}/${S.drawing.corners.length}）`
+    : S.busy ? "解析しています…（数秒〜十数秒）"
     : S.engineFailed ? "解析エンジンを読み込めませんでした（上の表示を確認してください）"
     : !S.ready ? "解析エンジンの準備が終わるまでお待ちください…"
     : !S.info && !S.error ? "周を調べています…" : "";
@@ -617,7 +620,6 @@ async function runAnalysis() {
   S.busy = true;
   S.error = "";
   update();
-  let done = false;
   try {
     // what is analysed, taken before the first wait: a choice changed meanwhile then marks the result as old
     const c = compareTarget(), key = resultKey(), mainNo = mainLapNo(), picked = pickedLap(), aerial = S.info.aerial;
@@ -641,23 +643,39 @@ async function runAnalysis() {
     if (S.selId !== run.id) return;   // another run was chosen meanwhile
     S.py.globals.set("_opts", JSON.stringify(opts));
     S.py.globals.set("_csv", run.csv);
-    const res = JSON.parse(S.py.runPython("webapi.analyze(_csv, _opts)"));
+    // the first pages now, the corner pages one at a time: the screen can be read while they are drawn
+    const res = JSON.parse(S.py.runPython("webapi.analyze_begin(_csv, _opts)"));
+    res.first_corner = res.total - res.corners.length;
+    if (res.scrub) res.scrub.corners = res.corners.length > 0;
     S.last = res;
-    S.shown = { runId: run.id, key, mainNo, opts, csv: run.csv, name: run.name };
+    const shown = S.shown = { runId: run.id, key, mainNo, opts, csv: run.csv, name: run.name };
     if (window.rideCoachCount) window.rideCoachCount("analysis-run");   // 回数だけ（中身なし）。web/analytics.js
     showResult(res);
     showMetrics();
-    done = true;
+    S.drawing = res;
+    update();
+    if (!$("resultBox").hidden) $("resultBox").scrollIntoView({ behavior: "smooth" });
+    while (res.pages.length < res.total) {
+      await tick();
+      if (S.shown !== shown) return;   // the run was deleted meanwhile
+      const step = JSON.parse(S.py.runPython("webapi.analyze_next()"));
+      if (step.done) break;
+      res.pages.push(step.page);
+      res.views.push(step.view);
+      if (res.scrub) res.scrub.pages.push(step.boxes);
+      addPage(res, res.pages.length - 1);
+      update();
+    }
+    if (res.pages.length < res.total) throw new Error("ページが足りません");
   } catch (e) {
     const why = errText(e);   // the report's own messages already say what to do
-    S.error = `解析に失敗しました: ${why}` + (why.endsWith("ください") ? "" : "。「変更」で条件を直すか、別の走行を選んで、もう一度押してください。");
+    const what = S.drawing ? "残りのページを作れませんでした" : "解析に失敗しました";
+    if (S.selId === run.id) S.error = `${what}: ${why}` + (why.endsWith("ください") ? "" : "。「変更」で条件を直すか、別の走行を選んで、もう一度押してください。");
   } finally {
+    if (S.ready) S.py.runPython("webapi.analyze_end()");
+    S.drawing = null;
     S.busy = false;
     update();
-  }
-  if (done && !$("resultBox").hidden) {
-    measure();
-    $("resultBox").scrollIntoView({ behavior: "smooth" });
   }
 }
 // only the PDF, from the same log and conditions as the result on screen (the screen stays as it is)
@@ -669,7 +687,7 @@ function endCopyNote() {
 }
 async function makePdf() {
   const shown = S.shown;
-  if (!shown || S.busy) return;
+  if (!shown || S.busy || !S.ready) return;
   const btn = $("pdfBtn");
   const say = (text, bad) => { $("resultMsg").textContent = text; $("resultMsg").classList.toggle("bad", !!bad); measure(); };
   S.busy = true;
@@ -699,11 +717,12 @@ function buildNav(res) {
   const nav = $("resultNav");
   nav.querySelectorAll(".chip").forEach((b) => b.remove());
   const corners = res.corners || [];
-  const first = res.pages.length - corners.length;
-  for (const [text, i] of [["概要", 0], ...corners.map((label, k) => [label, first + k])]) {
+  for (const [text, i] of [["概要", 0], ...corners.map((label, k) => [label, res.first_corner + k])]) {
     const b = el("button", "chip", text);
     b.setAttribute("aria-label", i === 0 ? "概要のページへ" : `コーナー ${text} のページへ`);
-    b.onclick = () => (RideCorner.has(res, i) ? openCorner(i) : $("pages").children[i].scrollIntoView({ behavior: "smooth", block: "start" }));
+    b.dataset.page = i;
+    b.disabled = i >= res.pages.length;
+    b.onclick = () => (!S.busy && RideCorner.has(res, i) ? openCorner(i) : $("pages").children[i].scrollIntoView({ behavior: "smooth", block: "start" }));
     nav.insertBefore(b, $("copyTop"));
   }
 }
@@ -725,36 +744,41 @@ function showResult(res) {
   host.querySelectorAll(".scrubbar").forEach((b) => b.remove());
   host.hidden = !RideScrub.active();
   if (RideScrub.active()) host.appendChild(RideScrub.makeBar());
-  res.pages.forEach((b64, i) => {
-    const page = document.createElement("div");
-    page.dataset.idx = i;
-    page.className = "page";
-    page.setAttribute("role", "img");
-    page.setAttribute("aria-label", `レポート ${i + 1} ページ`);
-    if (res.image_format === "svg") {
-      // Put the SVG into the page itself (not <img>): text then uses the page's fonts, which an
-      // SVG inside <img> could not do on iPhone. The SVG is made here from the log, not fetched.
-      const doc = new DOMParser().parseFromString(new TextDecoder().decode(b64ToBytes(b64)), "image/svg+xml");
-      const svg = doc.documentElement;
-      svg.removeAttribute("width");
-      svg.removeAttribute("height");
-      const shown = page.appendChild(document.importNode(svg, true));
-      RideScrub.attachPage(shown, i);
-    } else {
-      const img = document.createElement("img");
-      img.src = "data:image/png;base64," + b64;
-      page.appendChild(img);
-    }
-    page.onclick = () => (RideCorner.has(res, i) ? openCorner(i) : openViewer(page));
-    box.appendChild(page);
-  });
+  res.pages.forEach((b64, i) => addPage(res, i));
   buildNav(res);
   $("resultMsg").textContent = "";
   $("summaryText").value = res.text;
   $("copyMsg").textContent = "";
 }
+function addPage(res, i) {
+  const box = $("pages"), b64 = res.pages[i];
+  const page = document.createElement("div");
+  page.dataset.idx = i;
+  page.className = "page";
+  page.setAttribute("role", "img");
+  page.setAttribute("aria-label", `レポート ${i + 1} ページ`);
+  if (res.image_format === "svg") {
+    // Put the SVG into the page itself (not <img>): text then uses the page's fonts, which an
+    // SVG inside <img> could not do on iPhone. The SVG is made here from the log, not fetched.
+    const doc = new DOMParser().parseFromString(new TextDecoder().decode(b64ToBytes(b64)), "image/svg+xml");
+    const svg = doc.documentElement;
+    svg.removeAttribute("width");
+    svg.removeAttribute("height");
+    const shown = page.appendChild(document.importNode(svg, true));
+    RideScrub.attachPage(shown, i);
+  } else {
+    const img = document.createElement("img");
+    img.src = "data:image/png;base64," + b64;
+    page.appendChild(img);
+  }
+  page.onclick = () => (RideCorner.has(res, i) ? openCorner(i) : openViewer(page));
+  box.appendChild(page);
+  const chip = $("resultNav").querySelector(`.chip[data-page="${i}"]`);
+  if (chip) chip.disabled = false;
+}
 function openViewer(page) {
-  if (S.busy || leaving) return;   // a new analysis replaces the data under an open screen
+  // a new analysis replaces the data under an open screen (while pages are only being added, looking is fine)
+  if ((S.busy && !S.drawing) || leaving) return;
   const box = $("viewerBody");
   const copy = page.firstChild.cloneNode(true);
   copy.querySelectorAll(".scrub-layer").forEach((g) => g.remove());   // the copy gets its own layer, kept in step by RideScrub
