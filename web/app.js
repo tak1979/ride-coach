@@ -365,10 +365,18 @@ const vehicleId = (id) => {
 function fillSelect(sel, items, value) {
   sel.innerHTML = "";
   // items: [value, text, disabled?]; a disabled item is shown but cannot be chosen (nor restored from settings)
-  for (const [v, t, off] of items) {
+  // {group, items} puts its items under a heading
+  const add = (to, [v, t, off]) => {
     const o = document.createElement("option");
     o.value = v; o.textContent = t; o.disabled = !!off;
-    sel.appendChild(o);
+    to.appendChild(o);
+  };
+  for (const it of items) {
+    if (Array.isArray(it)) { add(sel, it); continue; }
+    const g = document.createElement("optgroup");
+    g.label = it.group;
+    it.items.forEach((x) => add(g, x));
+    sel.appendChild(g);
   }
   if ([...sel.options].some((o) => o.value === String(value) && !o.disabled)) sel.value = String(value);
 }
@@ -415,10 +423,12 @@ function renderCmpOptions() {
   const main = mainLapNo();
   const other = otherLap();
   const auto = other ? `${main === S.info.best_no ? "2番目に速い周" : "最速の周"}（周 ${other.no}　${other.text}）` : "比較できる周がありません";
-  fillSelect($("cmpSel"), [["", `自動: ${auto}`], ...laps.filter((l) => l.no !== main).map((l) => [String(l.no), lapItem(l)]),
-    ...otherRuns(run).map((r) => [`run:${r.id}`, `別の走行 ${r.name} のベスト ${r.meta.best}`]),
-    ...courseTeachers(run).map((b) => [`builtin:${b.id}`, `お手本 ${b.name}`]),
-    ["none", "比較しない"]], cmpOf(run));
+  // other rides and teacher laps first: under this run's many laps they were not found
+  const others = [...otherRuns(run).map((r) => [`run:${r.id}`, `別の走行 ${r.name} のベスト ${r.meta.best}`]),
+    ...courseTeachers(run).map((b) => [`builtin:${b.id}`, `お手本 ${b.name}`])];
+  fillSelect($("cmpSel"), [["", `自動: ${auto}`], ["none", "比較しない"],
+    ...(others.length ? [{ group: "教師データ（同じコースの別の走行）", items: others }] : []),
+    { group: "この走行の周", items: laps.filter((l) => l.no !== main).map((l) => [String(l.no), lapItem(l)]) }], cmpOf(run));
   renderTeacherVehicle();   // the box below follows the list: the result's key reads both
   updateTeacherKappaNote();
 }
