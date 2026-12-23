@@ -6,7 +6,8 @@
 (function () {
   let NS = null;   // the SVG namespace, taken from the page's own <svg> (so no address is written here)
   const KEYS = ["s", "x", "y", "speed", "rpm", "throttle", "ay", "ax"];
-  const S = { data: null, t: 0, layers: [], bars: [], raf: 0, align: false, bike: false };
+  const S = { data: null, t: 0, layers: [], bars: [], raf: 0, align: false, bike: false, win: null };
+  const listeners = [];   // told the time on every change (the corner screen's numbers and map)
 
   /** The lap's values at lap time t (linear between rows). Past the lap's end the last row is kept (ended = true). */
   function at(ch, t) {
@@ -87,6 +88,15 @@
   }
 
   const fmtT = (t) => t.toFixed(2);
+  /** The lap time at which the lap has covered `dist` metres (clamped to the lap). */
+  function timeAt(ch, dist) {
+    const d = ch.s, n = d.length;
+    if (dist <= d[0]) return ch.t[0];
+    if (dist >= d[n - 1]) return ch.t[n - 1];
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (d[m] <= dist) lo = m; else hi = m; }
+    return ch.t[lo] + ((dist - d[lo]) / (d[hi] - d[lo] || 1)) * (ch.t[hi] - ch.t[lo]);
+  }
   const shortLabel = (s) => String(s || "").split(" (")[0];
   const num = (v, d) => (v == null ? "-" : v.toFixed(d));
 
@@ -324,122 +334,136 @@
     for (const b of S.bars) {
       b.range.value = Math.round(S.t * 100);
       const sn = sectorNo(S.data, S.t);
-      b.time.textContent = `${fmtT(S.t)} / ${fmtT(T)} 秒${sn ? `　S${sn}` : ""}`;
+      b.time.textContent = `${fmtT(S.t)}秒${sn ? ` S${sn}` : ""}`;
       const vals = gaugeValues(S.data, S.t, b.spec);
       vals.forEach((pair, i) => pair.forEach((f, j) => {
         const fill = b.fills[i][j];
         if (fill) fill.style.width = f == null ? "0%" : `${(f * 100).toFixed(1)}%`;
       }));
     }
+    for (const f of listeners) f(S.t);
   }
 
+  const playLabel = (b, playing) => {
+    b.play.textContent = playing ? "❚❚" : "▶";
+    b.play.setAttribute("aria-label", playing ? "一時停止" : "再生");
+  };
   function stop() {
     cancelAnimationFrame(S.raf);
     S.raf = 0;
-    for (const b of S.bars) b.play.textContent = "▶ 再生";
+    for (const b of S.bars) playLabel(b, false);
   }
   function play() {
     if (S.raf) return stop();
-    const T = S.data.ref.t[S.data.ref.t.length - 1];
-    if (S.t >= T) S.t = 0;
+    // the whole lap, or the stretch the corner screen shows
+    const [from, to] = S.win || [0, S.data.ref.t[S.data.ref.t.length - 1]];
+    if (S.t >= to - 0.02 || S.t < from) S.t = from;
     let last = null;
     const step = (now) => {
-      if (last != null) setT(S.t + (now - last) / 1000);
+      if (last != null) setT(Math.min(S.t + (now - last) / 1000, to));
       last = now;
-      if (S.t >= T) return stop();
+      if (S.t >= to) return stop();
       S.raf = requestAnimationFrame(step);
     };
-    for (const b of S.bars) b.play.textContent = "⏸ 一時停止";
+    for (const b of S.bars) playLabel(b, true);
     S.raf = requestAnimationFrame(step);
   }
 
-  /** A seek bar element. Every bar made is kept in step with the others (the one above the pages and the one in the big view). */
-  function makeBar() {
+  /** A seek bar element. Every bar made is kept in step with the others (the one above the pages, the one in the big
+   *  view and the corner screen's). range: [from, to] seconds when the bar covers only a stretch of the lap. */
+  function makeBar({ range: win } = {}) {
     const box = document.createElement("div");
     box.className = "scrubbar";
-    const top = document.createElement("div");
-    top.className = "row";
-    const mkBtn = (text) => { const b = document.createElement("button"); b.type = "button"; b.textContent = text; return b; };
-    const play_ = mkBtn(S.raf ? "⏸ 一時停止" : "▶ 再生"), back = mkBtn("−0.1"), fwd = mkBtn("+0.1");
-    const range = document.createElement("input");
-    range.type = "range"; range.min = 0; range.max = maxCs(); range.step = 1; range.value = Math.round(S.t * 100);
-    range.setAttribute("aria-label", "周内の時間");
-    range.style.flex = "1";
-    range.style.minWidth = "8em";
-    const time = document.createElement("span");
-    time.className = "dim";
-    time.style.minWidth = "9em";
-    top.append(play_, back, range, fwd, time);
-    let alignBox = null, alignLab = null;
-    if (S.data.marks && S.data.cmp) {   // the course has sector gates and both laps cross them
-      const lab = document.createElement("label");
-      lab.className = "alignchk";
-      alignBox = document.createElement("input");
-      alignBox.type = "checkbox"; alignBox.checked = S.align;
-      lab.append(alignBox, "揃える（セクターの開始を合わせる）");
-      alignBox.onchange = () => {
-        S.align = alignBox.checked;
-        for (const b of S.bars) if (b.alignBox) b.alignBox.checked = S.align;
-        setT(S.t);
-      };
-      alignLab = lab;
-    }
-    const read = document.createElement("div");
-    read.className = "scrubread";
+    const mk = (tag, className, text) => {
+      const e = document.createElement(tag);
+      if (className) e.className = className;
+      if (text) e.textContent = text;
+      if (tag === "button") e.type = "button";
+      return e;
+    };
+    const play_ = mk("button", "sbplay");
+    const range = mk("input");
+    range.type = "range"; range.step = 1;
+    range.min = win ? Math.floor(win[0] * 100) : 0; range.max = win ? Math.ceil(win[1] * 100) : maxCs();
+    range.value = Math.round(S.t * 100);
+    range.setAttribute("aria-label", win ? "このコーナーの時間" : "周内の時間");
+    const time = mk("span", "sbtime");
+    const show = mk("button", "sbshow", "表示");
+    show.setAttribute("aria-expanded", "false");
+    const top = mk("div", "sbrow");
+    top.append(play_, range, time, show);
+
+    const read = mk("div", "sbgauges");
     const spec = gaugeSpec(S.data), fills = [];
     const lapNames = [[S.data.ref.label, S.data.colors.ref]].concat(S.data.cmp ? [[S.data.cmp.label, S.data.colors.cmp]] : []);
-    const legend = document.createElement("div");
-    legend.className = "gaugelegend";
-    for (const [label, color] of lapNames) {
-      const i = document.createElement("span");
-      const sw = document.createElement("span");
-      sw.className = "sw"; sw.style.background = color;
-      i.append(sw, shortLabel(label));
-      legend.append(i);
-    }
-    read.append(legend);
-    const row = document.createElement("div");
-    row.className = "gaugerow";
-    read.append(row);
     for (const g of spec) {
-      const blk = document.createElement("div");
-      blk.className = "gauge";
-      const cap = document.createElement("div");
-      cap.className = "gaugecap";
-      cap.textContent = g.key === "rpm" ? `${g.label}（〜${g.max}）` : `${g.label}（〜100%）`;
-      blk.append(cap);
+      const blk = mk("div", "gauge");
+      blk.title = g.key === "rpm" ? `${g.label}（〜${g.max}）` : `${g.label}（〜100%）`;
+      blk.append(mk("span", "gaugecap", g.key === "rpm" ? "回転数" : "アクセル"));
+      const tracks = mk("span", "gaugetracks");
       const mine = [];
-      lapNames.forEach(([, color]) => {
-        const track = document.createElement("div");
-        track.className = "gaugetrack";
-        const fill = document.createElement("div");
-        fill.className = "gaugefill"; fill.style.background = color;
-        track.append(fill); blk.append(track); mine.push(fill);
-      });
-      row.append(blk); fills.push(mine);
+      for (const [, color] of lapNames) {
+        const track = mk("i", "gaugetrack"), fill = mk("i", "gaugefill");
+        fill.style.background = color;
+        track.append(fill); tracks.append(track); mine.push(fill);
+      }
+      blk.append(tracks); read.append(blk); fills.push(mine);
     }
-    let bikeBox = null, bikeLab = null;
-    if (S.data.pages.slice(5).some((boxes) => (boxes || []).some((b) => b.kind === "map"))) {   // there are corner pages
-      bikeLab = document.createElement("label");
-      bikeLab.className = "alignchk";
-      bikeBox = document.createElement("input");
-      bikeBox.type = "checkbox"; bikeBox.checked = S.bike;
-      bikeLab.append(bikeBox, "バイクアイコン");
-      bikeBox.onchange = () => {
-        S.bike = bikeBox.checked;
-        for (const b of S.bars) if (b.bikeBox) b.bikeBox.checked = S.bike;
+
+    const more = mk("div", "sbmore");
+    more.hidden = true;
+    const steps = mk("div", "sbsteps");
+    const back = mk("button", "", "−0.1秒"), fwd = mk("button", "", "+0.1秒");
+    steps.append(back, fwd);
+    more.append(steps);
+    const check = (text, on, set) => {
+      const lab = mk("label", "alignchk"), c = mk("input");
+      c.type = "checkbox"; c.checked = on;
+      c.onchange = () => set(c.checked);
+      lab.append(c, text);
+      more.append(lab);
+      return c;
+    };
+    let alignBox = null, bikeBox = null;
+    if (S.data.marks && S.data.cmp) {   // the course has sector gates and both laps cross them
+      alignBox = check("揃える（セクターの開始を合わせる）", S.align, (v) => {
+        S.align = v;
+        for (const b of S.bars) if (b.alignBox) b.alignBox.checked = v;
         setT(S.t);
-      };
+      });
     }
-    box.append(top);
-    if (alignLab) box.append(alignLab);
-    if (bikeLab) box.append(bikeLab);
-    box.append(read);
+    if (S.data.pages.slice(5).some((boxes) => (boxes || []).some((b) => b.kind === "map"))) {   // there are corner pages
+      bikeBox = check("バイクアイコン", S.bike, (v) => {
+        S.bike = v;
+        for (const b of S.bars) if (b.bikeBox) b.bikeBox.checked = v;
+        setT(S.t);
+      });
+    }
+    const legend = mk("div", "gaugelegend");
+    for (const [label, color] of lapNames) {
+      const item = mk("span"), sw = mk("span", "sw");
+      sw.style.background = color;
+      item.append(sw, shortLabel(label));
+      legend.append(item);
+    }
+    more.append(legend);
+
+    box.append(top, read, more);
     range.oninput = () => { stop(); setT(Number(range.value) / 100); };
-    back.onclick = () => { stop(); setT(S.t - 0.1); };
-    fwd.onclick = () => { stop(); setT(S.t + 0.1); };
+    const nudge = (d) => { stop(); setT(win ? Math.min(Math.max(S.t + d, win[0]), win[1]) : S.t + d); };
+    back.onclick = () => nudge(-0.1);
+    fwd.onclick = () => nudge(0.1);
     play_.onclick = play;
-    S.bars.push({ box, range, time, read, spec, fills, alignBox, bikeBox, play: play_ });
+    show.onclick = () => {
+      more.hidden = !more.hidden;
+      show.setAttribute("aria-expanded", String(!more.hidden));
+      if (alignBox) alignBox.checked = S.align;
+      if (bikeBox) bikeBox.checked = S.bike;
+      box.dispatchEvent(new Event("scrubsize", { bubbles: true }));   // the page measures the bar again
+    };
+    const bar = { box, range, time, read, spec, fills, alignBox, bikeBox, play: play_ };
+    playLabel(bar, !!S.raf);
+    S.bars.push(bar);
     setT(S.t);
     return box;
   }
@@ -451,8 +475,10 @@
     S.t = 0;
     S.layers = [];
     S.bars = [];
+    S.win = null;
   }
 
-  const api = { reset, attachPage, makeBar, setT, active: () => !!S.data, at, state, positions, readout, gaugeSpec, gaugeValues, cmpTime, sectorNo, accelerating, bikeShapes, heading, setAlign: (v) => { S.align = !!v; } };
+  const api = { reset, attachPage, makeBar, setT, stop, active: () => !!S.data, time: () => S.t, onTime: (f) => listeners.push(f),
+    setWindow: (w) => { S.win = w; }, at, timeAt, state, positions, readout, gaugeSpec, gaugeValues, cmpTime, sectorNo, accelerating, bikeShapes, heading, setAlign: (v) => { S.align = !!v; } };
   if (typeof window !== "undefined") window.RideScrub = api;
 })();

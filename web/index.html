@@ -18,7 +18,7 @@
      pages are laid out to the point by matplotlib, so text drawn larger runs into its neighbours: legend
      lines over each other, labels over tick numbers, values out of their callouts. Keep text at its size. */
   html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  .pages svg text, #viewerBody svg text { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .pages svg text, #viewerBody svg text, #cvPaper svg text { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
   header { padding:14px 16px 6px; }
@@ -110,19 +110,63 @@
   #scrubHost { display:contents; }   /* so the bar sticks while the whole result (the pages below) scrolls */
   #scrubHost[hidden] { display:none; }
   #scrubHost .scrubbar { position:sticky; top:0; z-index:5; margin:6px 0 10px; box-shadow:0 4px 8px #0008; }
-  .scrubbar button { min-height:40px; padding:6px 10px; }
-  .scrubbar input[type=range] { accent-color:var(--acc); height:32px; }
-  .scrubread { margin-top:6px; font-size:.82rem; line-height:1.5; }
-  .gaugelegend { display:flex; gap:14px; margin-bottom:4px; }
-  .gaugelegend .sw, .scrubrow .sw { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
-  .alignchk { display:flex; align-items:center; gap:8px; margin:6px 0 0; font-size:.85rem; color:var(--text); }
+  .scrubbar button { min-height:44px; padding:6px 10px; }
+  .sbrow { display:flex; align-items:center; gap:8px; }
+  .sbrow input[type=range] { flex:1; min-width:0; height:44px; margin:0; accent-color:var(--acc); }
+  .sbplay, .sbshow { flex:0 0 auto; }
+  .scrubbar .sbplay { width:48px; padding:0; }
+  .sbtime { flex:0 0 auto; min-width:5.6em; text-align:right; font-size:.82rem; font-variant-numeric:tabular-nums; color:var(--dim); white-space:nowrap; }
+  .sbgauges { display:flex; gap:14px; }
+  .sbgauges:not(:empty) { margin-top:5px; }
+  .gauge { flex:1; min-width:0; display:flex; align-items:center; gap:7px; }
+  .gaugecap { flex:0 0 auto; font-size:.76rem; line-height:1.2; color:var(--dim); }
+  .gaugetracks { flex:1; min-width:0; display:grid; gap:3px; }
+  .gaugetrack { display:block; height:6px; background:#0b141c; border-radius:3px; overflow:hidden; }
+  .gaugefill { display:block; height:100%; width:0; }
+  .sbmore { border-top:1px solid var(--line); margin-top:8px; }
+  .sbsteps { display:flex; gap:8px; margin-top:8px; }
+  .gaugelegend { display:flex; flex-wrap:wrap; gap:4px 14px; margin-top:6px; font-size:.82rem; }
+  .gaugelegend .sw { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  .alignchk { display:flex; align-items:center; gap:8px; margin:6px 0 0; min-height:36px; font-size:.85rem; color:var(--text); }
   .alignchk input { width:20px; height:20px; margin:0; }
-  .gaugerow { display:flex; gap:12px; }
-  .gauge { flex:1; min-width:0; margin-top:6px; }
-  .gaugecap { font-size:.76rem; color:var(--dim, #8b98a8); }
-  .gaugetrack { height:12px; margin-top:3px; background:#0b141c; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-  .gaugefill { height:100%; width:0; }
-  .scrubrow .sw { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  /* corner screen: one column, made from the corner page's own map and graphs */
+  #corner { position:fixed; inset:0; z-index:9; display:flex; flex-direction:column; background:var(--bg); --ref:#ff9a5c; --cmp:#8dbaff; }
+  #cvTop { display:flex; align-items:center; gap:8px; padding:6px 8px; }
+  #cvTitle { flex:1; min-width:0; line-height:1.25; }
+  #cvTitle b { display:block; }
+  #cvLaps i { font-style:normal; font-size:.8rem; margin-right:10px; overflow-wrap:anywhere; }
+  #cvTop button { flex:0 0 auto; }
+  #cvScroll { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+  #cvNav { display:flex; gap:2px; overflow-x:auto; padding:0 3px 6px; }
+  #cvNav button { flex:1 0 32px; min-width:32px; padding:0; font-size:.95rem; }
+  #cvNav button:first-child { flex-basis:38px; font-size:.85rem; }
+  #cvNav button[aria-current=true] { background:var(--acc); border-color:var(--acc); color:#06121c; font-weight:700; }
+  #cvPaper { background:#fff; color:#20262b; max-width:600px; margin:0 auto; padding-bottom:12px; }
+  #cvPaper svg { display:block; width:100%; height:auto; }
+  #cvStale { margin:0; padding:6px 10px; background:#fff0c2; font-size:.85rem; }
+  .cvMap { position:relative; }
+  #cvCredit { display:block; text-align:right; padding:0 8px; font-size:.68rem; color:#667; }
+  #cvTake { margin:4px 10px; font-size:.88rem; font-weight:700; color:#b3261e; }
+  .cvCap { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 10px; margin:8px 10px 0; font-size:.85rem; }
+  .cvCap span { display:inline-flex; gap:8px; }
+  .cvCap i { font-style:normal; font-weight:700; font-size:1.15rem; font-variant-numeric:tabular-nums; border-bottom:3px solid; min-width:2.4em; text-align:right; }
+  #cvPaper .cvCap i { color:#20262b !important; }
+  .cvCap small { color:#667; }
+  .cvGraph { touch-action:pan-y; cursor:ew-resize; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .cvAxis { position:relative; height:36px; font-size:.75rem; line-height:1.35; color:#4d555c; }
+  .cvAxis span { position:absolute; transform:translateX(-50%); }
+  .cvAxis em { position:absolute; top:17px; left:0; right:0; text-align:center; font-style:normal; }
+  #cvTable { width:calc(100% - 20px); margin:6px 10px; border-collapse:collapse; font-size:.85rem; }
+  #cvTable th, #cvTable td { border-bottom:1px solid #e3e6e9; padding:4px 3px; text-align:right; font-variant-numeric:tabular-nums; }
+  #cvTable th:first-child { text-align:left; font-weight:400; }
+  #cvTable tr:first-child th { font-weight:700; border-bottom-color:#aab; }
+  #cvPaper details { margin:8px 10px 0; font-size:.85rem; }
+  #cvPaper summary { min-height:44px; display:flex; align-items:center; cursor:pointer; }
+  #cvPaper ul { margin:0; padding:0 0 0 4px; list-style:none; }
+  #cvBar .scrubbar { border-radius:0; border-width:1px 0 0; padding-bottom:calc(8px + env(safe-area-inset-bottom,0px)); }
+  @media (orientation:landscape) and (max-height:500px) { #cvTop { padding:2px 8px; } #cvBar .sbgauges { display:none; }
+    #cvMap svg { max-height:52vh; } }
+  body.layered #updateBar { display:none !important; }   /* it would cover the bar at the bottom; shown again on the list */
   #viewerBar { position:fixed; left:0; right:0; bottom:0; z-index:11; }
   #viewerBar .scrubbar { border-radius:0; border-width:1px 0 0; }
   progress { width:100%; }
@@ -204,7 +248,7 @@
       <div class="dim">下のバーを動かすと、周のスタートからの時間に合わせて各ページに縦線・点が出て、その時刻の値が見られます（点線・白い点＝比較周を同じ周内の時間で）。</div>
     </div>
     <div id="pages" class="pages"></div>
-    <div class="dim">画像をタップすると大きく見られます。</div>
+    <div class="dim">コーナーのページをタップするとスマホ向けの画面、概要のページは拡大です。</div>
   </section>
 
   <section id="textBox" hidden>
@@ -232,10 +276,36 @@
   <div id="runMsg" class="dim" role="status"></div>
   <button id="runBtn" class="primary" type="button" disabled>解析する</button>
 </div>
+<div id="corner" hidden role="dialog" aria-modal="true" aria-label="コーナーの画面">
+  <div id="cvTop">
+    <button id="cvBack" type="button" aria-label="結果の一覧へ戻る">‹ 戻る</button>
+    <div id="cvTitle"><b id="cvName"></b><span id="cvLaps"></span></div>
+    <button id="cvSheet" type="button">紙面</button>
+  </div>
+  <div id="cvScroll">
+    <nav id="cvNav" aria-label="コーナー"></nav>
+    <div id="cvPaper">
+      <p id="cvStale" hidden>条件を変える前の結果です。</p>
+      <div class="cvMap"><div id="cvMap"></div><small id="cvCredit"></small></div>
+      <p id="cvTake"></p>
+      <div class="cvCap"><b>速度</b><span id="cvV"></span>km/h</div>
+      <div class="cvGraph" id="cvG1"></div>
+      <div class="cvCap"><b>横G</b><span id="cvA"></span><small>点線の薄い色はアクセル開度（右の目盛り %）</small></div>
+      <div class="cvGraph" id="cvG2"></div>
+      <div class="cvAxis" id="cvAx"></div>
+      <table id="cvTable"></table>
+      <div class="cvCap"><b>旋回半径</b>m</div>
+      <div class="cvGraph" id="cvG3"></div>
+      <details><summary>記号の見方</summary><ul id="cvKey"></ul></details>
+    </div>
+  </div>
+  <div id="cvBar"></div>
+</div>
 <div id="viewer"><button id="viewerClose">閉じる</button><div id="viewerBody"></div><div id="viewerBar"></div></div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
 <script src="analytics.js?v=__BUILD__"></script>
 <script src="scrub.js?v=__BUILD__"></script>
+<script src="corner.js?v=__BUILD__"></script>
 <script src="app.js?v=__BUILD__"></script>
 <script src="update.js?v=__BUILD__"></script>
 </body>

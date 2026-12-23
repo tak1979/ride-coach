@@ -143,3 +143,10 @@ test("reset() with no usable data turns the bar off", () => {
   S.reset(data);
   assert.equal(S.active(), true);
 });
+
+test("timeAt: the lap time at a distance, clamped to the lap (the corner screen's stretch)", () => {
+  close(S.timeAt(data.ref, 250), 2.5);
+  close(S.timeAt(data.cmp, 400), 4);
+  close(S.timeAt(data.ref, -30), 0);
+  close(S.timeAt(data.ref, 5000), 10);
+});

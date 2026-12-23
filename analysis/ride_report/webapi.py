@@ -410,7 +410,7 @@ def analyze(csv_text, options_json):
     options: {lang, title, vehicle, rider, main_no, compare: {kind: auto|lap|teacher|none, no},
               teacher: {csv, label, vehicle?, rider?, no_throttle?, no_lat_g?}, pdf: bool}
     The teacher's vehicle (default: the same as the analysed run's) is used for the teacher's gear estimate.
-    Returns JSON: {pages: [base64 PNG or SVG], pdf: base64 | null, text, main_no, corners, image_format, scrub}
+    Returns JSON: {pages: [base64 PNG or SVG], pdf: base64 | null, text, main_no, corners, views, image_format, scrub}
     """
     o = json.loads(options_json)
     p = _prepare(csv_text, o)
@@ -420,8 +420,8 @@ def analyze(csv_text, options_json):
     fmt = o.get("image_format", "png")
     if fmt not in ("png", "svg"):
         raise ValueError(f"image_format: {fmt}")
-    boxes = []
-    pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, scrub_out=boxes, **kw)
+    boxes, views = [], []
+    pages = render_pngs(df, laps, title, lang, compare_no, origin, fmt=fmt, scrub_out=boxes, view_out=views, **kw)
     pdf_b64 = _pdf_b64(p) if o.get("pdf") else None
     ref = cmp = None
     scrub = None
@@ -441,4 +441,5 @@ def analyze(csv_text, options_json):
         "text": summary_text(df, laps, vehicle, rider, main, cmp_desc, ref, cmp, tinfo),
         "main_no": main["no"] if main else None,
         "corners": corners,
+        "views": views,
     })

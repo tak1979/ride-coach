@@ -1,4 +1,5 @@
 import base64
+import html
 import json
 import sys
 from pathlib import Path
@@ -257,3 +258,20 @@ def test_report_pdf_alone_uses_the_options_of_the_analysis():
     assert pdf[:5] == b"%PDF-"
     with pytest.raises(ValueError):
         webapi.report_pdf(SAMPLE, json.dumps({**o, "main_no": 999}))
+
+
+def test_corner_views_carry_the_numbers_of_the_corner_pages():
+    r = run(image_format="svg")
+    views = r["views"]
+    assert len(views) == len(r["pages"]) and views[:5] == [None] * 5
+    assert [v["label"] for v in views[5:]] == r["corners"]
+    v = views[5]
+    page = html.unescape(base64.b64decode(r["pages"][5]).decode())
+    for row in v["table"]:
+        assert len(row) == 4 and all(f">{cell}<" in page for cell in row)   # the same strings as on the page
+    assert v["marks"] and v["crop_x"][0] < v["crop_x"][1] and v["credit"] is None
+    # the graphs the screen cuts out lie inside that column
+    for box in r["scrub"]["pages"][5][1:]:
+        assert v["crop_x"][0] <= box["bbox"][0] and box["bbox"][2] <= v["crop_x"][1]
+    alone = run(image_format="svg", compare={"kind": "none"})
+    assert all(len(row) == 2 for row in alone["views"][5]["table"])

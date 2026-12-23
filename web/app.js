@@ -51,7 +51,7 @@ const touch = () => setMeta("changedAt", Date.now());
 // ---------- state ----------
 const S = { runs: [], teachers: [], teacherId: null, selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null,
   shown: null,      // the result on screen: { runId, key, mainNo, opts, csv, name }
-  busy: false, error: "", engineFailed: false, openRow: null };
+  busy: false, error: "", engineFailed: false, openRow: null, jumpTo: null };
 
 async function fetchJson(url) { const r = await fetch(v(url)); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
 const vehicleData = async (id) => (S.vehCache[id] ||= await fetchJson(`vehicles/${id}.json`));
@@ -709,7 +709,7 @@ function buildNav(res) {
   for (const [text, i] of [["概要", 0], ...corners.map((label, k) => [label, first + k])]) {
     const b = el("button", "chip", text);
     b.setAttribute("aria-label", i === 0 ? "概要のページへ" : `コーナー ${text} のページへ`);
-    b.onclick = () => $("pages").children[i].scrollIntoView({ behavior: "smooth", block: "start" });
+    b.onclick = () => (RideCorner.has(res, i) ? openCorner(i) : $("pages").children[i].scrollIntoView({ behavior: "smooth", block: "start" }));
     nav.insertBefore(b, $("copyTop"));
   }
 }
@@ -751,7 +751,7 @@ function showResult(res) {
       img.src = "data:image/png;base64," + b64;
       page.appendChild(img);
     }
-    page.onclick = () => openViewer(page);
+    page.onclick = () => (RideCorner.has(res, i) ? openCorner(i) : openViewer(page));
     box.appendChild(page);
   });
   buildNav(res);
@@ -760,17 +760,58 @@ function showResult(res) {
   $("copyMsg").textContent = "";
 }
 function openViewer(page) {
+  if (S.busy || leaving) return;   // a new analysis replaces the data under an open screen
   const box = $("viewerBody");
   const copy = page.firstChild.cloneNode(true);
   copy.querySelectorAll(".scrub-layer").forEach((g) => g.remove());   // the copy gets its own layer, kept in step by RideScrub
   box.replaceChildren(copy);
   const bar = $("viewerBar");
   bar.replaceChildren();
+  // the time layer only when it is visible: from the corner screen the bar keeps to that corner's stretch
   if (RideScrub.active()) {
     RideScrub.attachPage(copy, Number(page.dataset.idx));
     bar.appendChild(RideScrub.makeBar());
   }
   $("viewer").style.display = "block";
+  history.pushState({ rc: "viewer" }, "");
+  document.body.classList.add("layered");
+  RideScrub.setT(RideScrub.active() ? RideScrub.time() : 0);
+}
+// the corner screen and the enlarged page are "one level down": the phone's back closes them instead of leaving the page
+function openCorner(i) {
+  if (S.busy || leaving) return;
+  const sheets = [...$("pages").children].map((p) => p.querySelector("svg"));
+  if (!RideCorner.isOpen()) history.pushState({ rc: "corner" }, "");
+  RideCorner.open({ result: S.last, sheets, page: i, stale: !$("staleBar").hidden,
+    toOverview: () => { S.jumpTo = 0; goBack(); } });
+  document.body.style.overflow = "hidden";
+  document.body.classList.add("layered");
+}
+// one step back at a time: a second tap before the popstate would leave the page
+let leaving = false;
+function goBack() {
+  if (leaving) return;
+  leaving = true;
+  history.back();
+}
+function onBack() {
+  leaving = false;
+  const where = history.state && history.state.rc;
+  // an entry with nothing open on it (forward, or after a reload): step back so history and screen agree
+  if ((where === "viewer" && $("viewer").style.display !== "block") || (where === "corner" && !RideCorner.isOpen())) return goBack();
+  if (where !== "viewer" && $("viewer").style.display === "block") {
+    $("viewer").style.display = "none";
+    $("viewerBody").replaceChildren();
+    $("viewerBar").replaceChildren();
+    if (where === "corner") RideCorner.resume();
+    else document.body.classList.remove("layered");
+  }
+  if (where !== "viewer" && where !== "corner") {
+    RideCorner.close();
+    document.body.style.overflow = "";
+    document.body.classList.remove("layered");
+    if (S.jumpTo != null) { const p = $("pages").children[S.jumpTo]; S.jumpTo = null; if (p) p.scrollIntoView({ block: "start" }); }
+  }
 }
 
 // ---------- files / backup ----------
@@ -881,7 +922,13 @@ async function boot() {
     copyTimer = setTimeout(() => { endCopyNote(); measure(); }, 2500);
   });
   window.addEventListener("resize", () => { measure(); update(); });
-  $("viewerClose").onclick = () => { $("viewer").style.display = "none"; };
+  $("viewerClose").onclick = goBack;
+  $("cvBack").onclick = goBack;
+  $("cvSheet").onclick = () => { RideScrub.stop(); openViewer($("pages").children[RideCorner.page()]); };
+  if (history.state && history.state.rc) history.replaceState(null, "");   // reloaded while one was open
+  history.scrollRestoration = "manual";   // back only closes what is on top; the list stays where it was (or goes to 概要)
+  window.addEventListener("popstate", onBack);
+  document.addEventListener("scrubsize", measure);
   initEngine();
   await takeShared();
   if (!S.selId && S.runs.length) await selectRun(S.runs[0].id);

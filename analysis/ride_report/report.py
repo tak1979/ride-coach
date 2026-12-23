@@ -1199,23 +1199,41 @@ def _page_corner_detail(pdf, T, ref, ref_label, cmp, cmp_label, r, others, no):
         fig.text(cols[2], top, T["cd_diff"], fontsize=8, color=MUTE, ha="right", va="center")
     fig.add_artist(Line2D([x0, cols[2] + 0.01], [top - rh / 2] * 2, lw=0.8, color="#cccccc", transform=fig.transFigure))
     y = top
+    table = []
     for label, fn, f in items:
         y -= rh
         mine, theirs, d = diff(fn)
-        fig.text(x0, y, label, fontsize=8.5, color=INK, va="center")
-        fig.text(cols[0], y, _fmt(mine, f), fontsize=9, color=INK, ha="right", va="center")
+        cells = [_fmt(mine, f)]
         if cmp is not None:
-            fig.text(cols[1], y, _fmt(theirs, f), fontsize=9, color=INK, ha="right", va="center")
-            fig.text(cols[2], y, _fmt(d, f.replace("{:", "{:+") if "+" not in f else f), fontsize=9, color=MUTE,
-                     ha="right", va="center")
+            cells += [_fmt(theirs, f), _fmt(d, f.replace("{:", "{:+") if "+" not in f else f)]
+        table.append([label] + cells)
+        fig.text(x0, y, label, fontsize=8.5, color=INK, va="center")
+        fig.text(cols[0], y, cells[0], fontsize=9, color=INK, ha="right", va="center")
+        if cmp is not None:
+            fig.text(cols[1], y, cells[1], fontsize=9, color=INK, ha="right", va="center")
+            fig.text(cols[2], y, cells[2], fontsize=9, color=MUTE, ha="right", va="center")
         fig.add_artist(Line2D([x0, cols[2] + 0.01], [y - rh / 2] * 2, lw=0.4, color="#e6e6e6", transform=fig.transFigure))
     lead = T["cd_lead"] if ref.get("throttle_lead") else ""
     note = T["cd_note"].format(ref=ref_label.split(" (")[0], lead=lead)
     if photo is not None:   # the other laps are drawn white on the photo
         note = note.replace("灰色の細線", "白い細線").replace("Thin grey", "Thin white")
     _note(fig, note, y=0.018)
+    # for the web page's corner screen (see _corner_view)
+    fig._view = {"label": str(r["label"]), "take": take, "table": table,
+                 "marks": [[mk, T[tk]] for key, mk, _, tk in MARKS if r.get(key) is not None],
+                 "credit": aerial.CREDIT[T["lang"]] if photo is not None else None}
     pdf.savefig(fig)
     plt.close(fig)
+
+
+def _corner_view(fig):
+    """A corner page's content as data, for the web page to set out in one column (None for other pages). The graphs
+    themselves are cut out of the page's SVG: crop_x = the column they and their tick labels are in (SVG units)."""
+    view = getattr(fig, "_view", None)
+    if view is None:
+        return None
+    w = fig.get_figwidth() * 72
+    return {**view, "crop_x": [round(0.575 * w, 1), round(0.957 * w, 1)]}
 
 
 def _scrub(fig, ax, kind, **info):
@@ -1252,9 +1270,11 @@ class PngSink:
         self.fmt = fmt
         self.pages = []
         self.scrub = []   # per page: where its graphs sit in the SVG (see _scrub), for the seek bar
+        self.views = []   # per page: what a corner page shows (see _corner_view), else None
 
     def savefig(self, fig):
         self.scrub.append(_scrub_boxes(fig) if self.fmt == "svg" else [])
+        self.views.append(_corner_view(fig) if self.fmt == "svg" else None)
         buf = io.BytesIO()
         # SVG: write text as <text> for the browser to draw with its own fonts. Turning glyphs into
         # paths left every label empty on iPhone (Pyodide), while lines and the PDF were fine.
@@ -1562,10 +1582,14 @@ def build_report(df, laps, out_path, title, lang="ja", compare_no=None, origin=N
         _build(pdf, df, laps, title, lang, compare_no, origin, **kw)
 
 
-def render_pngs(df, laps, title, lang="ja", compare_no=None, origin=None, dpi=110, fmt="png", scrub_out=None, **kw):
-    """scrub_out: a list to fill with, per page, the graph boxes for the seek bar (SVG only; see _scrub)."""
+def render_pngs(df, laps, title, lang="ja", compare_no=None, origin=None, dpi=110, fmt="png", scrub_out=None,
+                view_out=None, **kw):
+    """scrub_out: a list to fill with, per page, the graph boxes for the seek bar (SVG only; see _scrub).
+    view_out: the same for what each corner page shows (see _corner_view)."""
     sink = PngSink(dpi, fmt)
     _build(sink, df, laps, title, lang, compare_no, origin, **kw)
     if scrub_out is not None:
         scrub_out.extend(sink.scrub)
+    if view_out is not None:
+        view_out.extend(sink.views)
     return sink.pages
