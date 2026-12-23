@@ -218,6 +218,7 @@ async function deleteRun(r) {
   if (!confirm(`「${r.name}」を削除しますか？（バックアップが無いと戻せません）`)) return;
   await delRun(r.id);
   await dropResult(r.id);
+  await tx("meta", "readwrite", (s) => s.delete(IDBKeyRange.bound(`voffset:${r.id}|`, `voffset:${r.id}|\uffff`)));
   if (S.selId === r.id) { S.selId = null; S.error = ""; }
   if (S.shown && S.shown.runId === r.id) S.shown = null;
   S.openRow = null;
@@ -298,6 +299,7 @@ async function selectRun(id) {
   if (id !== S.selId) { S.error = ""; showCondEdit(false); }
   S.selId = id;
   S.info = null;
+  setMeta("lastSel", id).catch(() => {});   // the video page starts with it
   renderRunList();
   $("settingsBox").hidden = false;
   update();

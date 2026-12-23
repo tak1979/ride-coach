@@ -46,6 +46,8 @@ async function tx(store, mode, fn) {
 }
 const allRuns = () => tx("runs", "readonly", (s) => s.getAll());
 const addRunToDb = (run) => tx("runs", "readwrite", (s) => s.add(run));
+const getMeta = async (key) => { const r = await tx("meta", "readonly", (s) => s.get(key)); return r ? r.value : null; };
+const setMeta = (key, value) => tx("meta", "readwrite", (s) => s.put({ key, value }));
 const touch = () => tx("meta", "readwrite", (s) => s.put({ key: "changedAt", value: Date.now() }));
 
 async function fetchJson(url) { const r = await fetch(v(url)); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
@@ -76,7 +78,10 @@ const fillSelect = (sel, items, value) => {
 };
 async function refreshRuns(selectId) {
   S.runs = (await allRuns()).sort((a, b) => a.addedAt - b.addedAt);
-  fillSelect($("runSel"), S.runs.length ? S.runs.map((r) => [r.id, r.name]) : [["", "（保存した走行はありません）"]], selectId ?? S.runs.at(-1)?.id);
+  // the run last chosen on the analysis page, if it is still there
+  const last = selectId ?? await getMeta("lastSel");
+  fillSelect($("runSel"), S.runs.length ? S.runs.map((r) => [r.id, r.name]) : [["", "（保存した走行はありません）"]],
+    S.runs.some((r) => r.id === last) ? last : S.runs.at(-1)?.id);
 }
 async function renderRiders(value) {
   const veh = $("vehicleSel").value;
@@ -86,10 +91,11 @@ async function loadRun() {
   const id = Number($("runSel").value);
   S.run = S.runs.find((r) => r.id === id) || null;
   S.tel = null; S.overlay = null;
+  $("lapSel").innerHTML = "";   // another run: the lap is picked anew
   $("videoBox").hidden = true; $("syncBox").hidden = true; $("outBox").hidden = true;
   if (!S.run) { $("runMsg").textContent = "走行を選んでください"; return; }
   const own = S.vehicles.filter((x) => !x.teacher_only);
-  const sv = S.run.settings?.vehicle;
+  const sv = S.run.settings?.vehicle || await getMeta("lastVehicle");
   fillSelect($("vehicleSel"), own.map((x) => [x.id, x.name]), own.some((x) => x.id === sv) ? sv : own[0].id);
   await renderRiders(S.run.settings?.rider);
   await buildTelemetry();
@@ -144,7 +150,7 @@ async function shotTime(input, file) {
 
 async function openVideo(file) {
   S.file = file;
-  $("syncBox").hidden = true; $("outBox").hidden = true;
+  $("syncBox").hidden = true; $("outBox").hidden = true; $("lapBox").hidden = true;
   if (S.input) { try { S.input.dispose?.(); } catch { /* ignore */ } }
   if (S.url) URL.revokeObjectURL(S.url);
   $("videoMsg").textContent = "動画を調べています…";
@@ -170,7 +176,8 @@ async function openVideo(file) {
     $("riderText").value = S.rider?.name && S.rider.name !== "neil" ? S.rider.name : "";
     $("audioStart").value = "0";
     $("syncBox").hidden = false;
-    await runSync(0);
+    const kept = await getMeta(offsetKey());
+    if (kept) useKept(kept.offset); else await runSync(0);
   } catch (e) {
     $("videoMsg").innerHTML = "";
     const b = document.createElement("div"); b.className = "banner err"; b.textContent = e.message || String(e);
@@ -179,6 +186,22 @@ async function openVideo(file) {
 }
 
 // ---------------------------------------------------------------- 3. the sync
+// The offset settled for this run and video is kept on the device, so it is not searched for (or nudged) again.
+// The video is known by its size and length: a phone may give the same file another name each time it is picked.
+const offsetKey = () => `voffset:${S.run.id}|${S.file.size}|${S.info.dur.toFixed(2)}`;
+const keepOffset = () => setMeta(offsetKey(), { offset: S.offset }).catch(() => {});
+function useKept(offset) {
+  S.sync = null; S.offset = offset; S.audioStart = 0;
+  fillSelect($("candSel"), [["", "（合わせ直すと出ます）"]], "");
+  const b = document.createElement("div"); b.className = "banner ok"; b.textContent = "前回合わせた値を使っています ";
+  const again = document.createElement("button"); again.id = "againBtn"; again.textContent = "エンジン音で合わせ直す";
+  again.onclick = () => runSync(0);
+  b.appendChild(again);
+  $("syncMsg").innerHTML = "";
+  $("syncMsg").appendChild(b);
+  $("syncNote").textContent = `動画の 0 秒 ＝ 走行ログの ${offset.toFixed(2)} 秒`;
+  afterSync();
+}
 async function extractAudio(start) {
   const at = await S.input.getPrimaryAudioTrack();
   const end = Math.min(S.info.dur, start + AUDIO_SECONDS);
@@ -213,6 +236,7 @@ async function runSync(start) {
     $("syncNote").textContent = `動画の 0 秒 ＝ 走行ログの ${r.offset.toFixed(2)} 秒（目安の精度 ±0.05 秒）`;
     fillSelect($("candSel"), r.candidates.map((c, i) => [i, `${i + 1}. ログの ${c.offset.toFixed(2)} 秒（点数 ${c.score.toFixed(1)}）`]), 0);
     S.audioStart = start;
+    if (r.confidence === "high") await keepOffset();   // a doubtful match is kept only once adjusted by hand
     afterSync();
   } catch (e) {
     $("syncMsg").innerHTML = "";
@@ -231,13 +255,15 @@ function afterSync() {
   const items = S.lapsIn.filter((l) => l.covered > 0).map((l) =>
     [l.no, `周 ${l.no}  ${fmtLap(l.time)}${l.no === S.tel.bestNo ? "（ベスト）" : ""}${l.valid ? "" : "（除外された周）"}${l.full ? "" : "（動画に一部だけ）"}`]);
   items.push(["all", "動画の全部（長いと時間がかかります）"]);
-  fillSelect($("lapSel"), items, def ? def.no : "all");
+  const chosen = $("lapSel").value;   // a fine adjustment keeps the lap being looked at
+  fillSelect($("lapSel"), items, items.some(([x]) => String(x) === chosen) ? chosen : def ? def.no : "all");
+  $("lapBox").hidden = false;
   $("outBox").hidden = false;
   startPreview();
 }
-$("candSel").onchange = () => { S.offset = S.sync.candidates[Number($("candSel").value)].offset; afterSync(); };
+$("candSel").onchange = () => { if (!S.sync) return; S.offset = S.sync.candidates[Number($("candSel").value)].offset; keepOffset(); afterSync(); };
 $("resyncBtn").onclick = () => runSync(Math.max(0, Number($("audioStart").value) || 0));
-document.querySelectorAll("[data-nudge]").forEach((b) => (b.onclick = () => { S.offset += Number(b.dataset.nudge); afterSync(); }));
+document.querySelectorAll("[data-nudge]").forEach((b) => (b.onclick = () => { S.offset += Number(b.dataset.nudge); keepOffset(); afterSync(); }));
 
 // the preview: the video element plays, the same drawing code puts the meters on a canvas above it
 function overlayFor() {

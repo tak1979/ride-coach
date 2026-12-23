@@ -84,6 +84,10 @@
     <div id="syncMsg" class="big"></div>
     <progress id="syncBar" max="100" value="0" hidden></progress>
     <div id="syncNote" class="dim"></div>
+    <div id="lapBox" hidden>
+      <label for="lapSel">作る部分（下のプレビューもこの周）</label>
+      <select id="lapSel"></select>
+    </div>
     <div class="stage" id="stage">
       <video id="pv" playsinline preload="auto"></video>
       <canvas id="pc" width="1280" height="720"></canvas>
@@ -98,7 +102,7 @@
       <input id="lapSeek" type="range" min="0" max="1000" value="0" style="flex:1" aria-label="周内の時間（周のスタートからの時間）" disabled>
       <span id="lapTimeText" class="dim" style="min-width:11em;text-align:right"></span>
     </div>
-    <div class="dim" style="margin-top:4px">上のバーは動画の位置、下のバーは周のスタートからの時間です。どちらを動かしても連動します（4. で選んだ周。「動画の全部」のときは、いま動画が映している周）。</div>
+    <div class="dim" style="margin-top:4px">上のバーは動画の位置、下のバーは周のスタートからの時間です。どちらを動かしても連動します（上の「作る部分」で選んだ周。「動画の全部」のときは、いま動画が映している周）。</div>
     <div class="dim" style="margin-top:6px">再生して、エンジン音と回転計の針が合っているか確かめます。
       <b>音より針が遅れていたら「先へ」、先に動いてしまうなら「戻す」</b>を押してください。</div>
     <div class="row" style="margin-top:8px">
@@ -118,8 +122,8 @@
 
   <section id="outBox" hidden>
     <h2>4. 書き出す</h2>
-    <label for="lapSel">どの部分を作りますか</label>
-    <select id="lapSel"></select>
+    <details id="outMore">
+    <summary>細かい設定（前後の秒数・画質・画面に出す日付と名前）</summary>
     <div class="grid2">
       <div><label for="margin">周の前後に足す秒数</label><input id="margin" type="number" min="0" max="30" step="1" value="3"></div>
       <div><label for="resSel">画質</label>
@@ -129,6 +133,7 @@
       <div><label for="dateText">画面に出す日付</label><input id="dateText" type="text"></div>
       <div><label for="riderText">画面に出す名前</label><input id="riderText" type="text"></div>
     </div>
+    </details>
     <div class="row" style="margin-top:14px">
       <button id="exportBtn" class="primary">書き出す</button>
       <button id="cancelBtn" hidden>やめる</button>

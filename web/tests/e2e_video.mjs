@@ -53,6 +53,7 @@ try {
   console.log("laps:", JSON.stringify(opts));
   const lapVal = "3";   // lap 3 lies completely inside the video, so the clip starts after 0
   await page.selectOption("#lapSel", lapVal);
+  await page.click("#outMore > summary");
   await page.fill("#margin", "1");
   await page.click("#exportBtn");
   await page.waitForFunction(() => window.__rc.last || /書き出せません/.test(document.getElementById("expMsg").textContent), null, { timeout: 900000 });
@@ -76,6 +77,18 @@ try {
     check(fs.statSync(path.join(out, "frame.png")).size > 20000, "decoded frame at 5 s is not blank");
     console.log("export speed:", (last.clip / last.seconds).toFixed(2), "x realtime (headless, software encode: not representative)");
   }
+  // choosing the same run and video again: the adjusted offset is used as it is, no sound search
+  await page.click('[data-nudge="0.1"]');
+  const kept = await page.evaluate(() => window.__rc.offset);
+  await page.reload();
+  await page.waitForFunction(() => window.__rc && window.__rc.ready && window.__rc.tel, null, { timeout: 240000 });
+  await page.setInputFiles("#videoInput", path.join(data, "engine.mp4"));
+  await page.waitForSelector("#againBtn", { timeout: 60000 });
+  const again = await page.evaluate(() => ({ off: window.__rc.offset, sync: window.__rc.sync, lap: document.getElementById("lapSel").options.length, more: document.getElementById("outMore").open }));
+  check(Math.abs(again.off - kept) < 1e-9 && again.sync === null && again.lap > 1 && !again.more, `kept offset reused (${again.off.toFixed(2)})`);
+  await page.click("#againBtn");
+  await page.waitForFunction(() => window.__rc.sync, null, { timeout: 180000 });
+  check(Math.abs(await page.evaluate(() => window.__rc.offset) - truth.offset) <= 0.1, "and it can be searched for again");
   // opened inside LINE's own browser: the page must say it cannot save there
   const ctx2 = await browser.newContext({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari Line/14.0.0" });
   const p2 = await ctx2.newPage();
