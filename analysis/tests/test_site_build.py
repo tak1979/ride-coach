@@ -77,13 +77,18 @@ def test_phones_keep_the_report_text_at_its_size():
         assert re.search(rf"(?<![\w-]){re.escape(prop)}\s*:\s*100%", html_rule.group(1)), prop
 
 
-def test_lap_pickers_and_built_in_teachers_in_the_list():
-    """The analysed and compared laps can be chosen (automatic = as the chosen 教師データ says); built-in teachers are rows."""
+def test_lap_pickers_and_one_compare_list():
+    """The analysed lap and what to compare it with can be chosen; built-in teachers are offered in that one list."""
     web = ROOT.parent / "web"
     html, js = (web / "index.html").read_text(encoding="utf-8"), (web / "app.js").read_text(encoding="utf-8")
-    assert 'id="lapSel"' in html and 'id="cmpSel"' in html and 'id="cmpNote"' in html
+    assert 'id="lapSel"' in html and 'id="cmpSel"' in html
     assert "picked = pickedLap()" in js and "main_no: picked" in js and 'id="bestOnly" checked' in html
-    assert 'el("li", "builtin")' in js and "for (const b of S.teachers)" in js
+    assert "`builtin:${b.id}`" in js and "`run:${r.id}`" in js
+    # a built-in teacher is offered only for a run of its course, under the name the engine gives that course
+    from ride_report.courses import COURSES
+    import json
+    teachers = json.loads((ROOT.parent / "teachers" / "teachers.json").read_text(encoding="utf-8"))
+    assert all(t["course"] in {c["short"] for c in COURSES} for t in teachers)
     # no sample on the page (the made-up log stays in analysis/sample/ for the tests and the CLI)
     assert "sampleBtn" not in html and "sampleBtn" not in js and "sample/" not in js
 
@@ -103,7 +108,7 @@ def test_a_vehicle_id_saved_before_a_rename_is_still_found():
     import re
     js = (REPO / "web" / "app.js").read_text(encoding="utf-8")
     assert "const vehicleId = (id) =>" in js and 'x.replace(/[0-9]/g, "")' in js
-    assert "vehicleId(st.vehicle)" in js and js.count("vehicleId(t.settings.vehicle)") == 2
+    assert "vehicleId(st.vehicle)" in js and js.count("t.settings.vehicle)") == 2
     ids = [p.stem for p in (REPO / "vehicles").glob("*.json")]
     key = [re.sub(r"[0-9]", "", i) for i in ids]
     assert len(set(key)) == len(key)  # no two files look alike without their digits

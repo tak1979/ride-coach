@@ -1,4 +1,4 @@
 [
-  {"id": "wrr-tomin", "name": "WRR-tomin", "vehicle": "wr250r", "no_throttle": true, "no_lat_g": true},
-  {"id": "smr-tomin", "name": "SMR-tomin", "vehicle": "ktmsmcr", "no_throttle": true, "no_lat_g": true}
+  {"id": "wrr-tomin", "name": "WRR-tomin", "vehicle": "wr250r", "course": "トミン", "no_throttle": true, "no_lat_g": true},
+  {"id": "smr-tomin", "name": "SMR-tomin", "vehicle": "ktmsmcr", "course": "トミン", "no_throttle": true, "no_lat_g": true}
 ]

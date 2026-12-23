@@ -383,7 +383,7 @@ def _prepare(csv_text, o):
             km = apart / 1000
             raise ValueError(f"教師データ {t.get('label', '')} は別のコースの走行です（解析する走行から約 "
                              f"{km:.{0 if km >= 10 else 1}f} km 離れています）。"
-                             "教師データを外すか、同じコースの教師を選んでください")
+                             "「比べる相手」で同じコースのものを選んでください")
         kw["teacher"] = {"df": tdf, "lap": tbest, "label": t.get("label", "")}
         tinfo = {"df": tdf, "vehicle": t.get("vehicle") or vehicle, "rider": t.get("rider")}
         cmp_desc = f"教師データ {t.get('label', '')} のベスト {fmt_time(tbest['time'])}"

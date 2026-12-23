@@ -58,7 +58,6 @@
   ul.runs li.group:first-child { margin-top:0; }
   li.group h3 { margin:0; font-size:.95rem; min-width:0; overflow-wrap:anywhere; }
   li.group span { flex:0 0 auto; font-size:.8rem; }
-  ul.runs li.builtin { border:1px solid var(--line); border-radius:8px; padding:6px 10px; align-items:center; }
   .pickrun { flex:1; min-width:0; display:flex; align-items:center; gap:10px; text-align:left; padding:8px 10px; }
   .pickrun .mark { flex:0 0 auto; width:20px; height:20px; border-radius:50%; border:2px solid var(--dim); }
   .pickrun .txt { flex:1; min-width:0; display:block; }
@@ -72,10 +71,6 @@
   .badge.teacher { color:var(--warn); border-color:var(--warn); }
   .rowmenu { flex-basis:100%; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; align-items:center; }
   .rowmenu .dim { flex-basis:100%; overflow-wrap:anywhere; }
-  li.builtin .name { flex:1; min-width:0; font-size:.85rem; }
-  li.builtin label.tick { display:flex; align-items:center; gap:6px; margin:0; min-height:40px; font-size:.85rem; white-space:nowrap; cursor:pointer; }
-  li.builtin label.tick input { width:20px; height:20px; margin:0; accent-color:var(--warn); }
-  li.builtin label.tick.on { color:var(--warn); font-weight:700; }
   /* conditions: a summary; the choices open with 「変更」 */
   .head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
   .head h2 { margin:0; }
@@ -208,8 +203,6 @@
     <div class="dim" style="margin-top:4px">Drogger の CSV（*_dlogLap.dat.csv）</div>
     <div id="addMsg" class="dim" role="status"></div>
     <ul id="runList" class="runs"></ul>
-    <div id="runWarn"></div>
-    <div class="dim">教師データ（比べる手本）は1本まで。走行の「⋯」か、組み込みの行のチェックで選びます。無ければ、同じ走行の2番目に速い周と比べます。</div>
   </section>
 
   <section id="settingsBox" hidden>
@@ -222,9 +215,8 @@
       <label class="alignchk"><input type="checkbox" id="bestOnly" checked>ベストラップ</label>
       <label for="lapSel">解析する周</label>
       <select id="lapSel"></select>
-      <label for="cmpSel">比較する周</label>
+      <label for="cmpSel">比べる相手</label>
       <select id="cmpSel"></select>
-      <div id="cmpNote" class="dim"></div>
       <label for="vehicleSel">車種（解析する走行）</label>
       <select id="vehicleSel"></select>
       <div id="vehNote" class="dim"></div>
@@ -232,7 +224,7 @@
       <select id="riderSel"></select>
       <div id="kappaNote" class="dim"></div>
       <div id="teacherVehBox" hidden>
-        <label for="teacherVehicleSel">教師データの車種</label>
+        <label for="teacherVehicleSel">比べる相手の車種</label>
         <select id="teacherVehicleSel"></select>
         <div id="teacherKappaNote" class="dim"></div>
       </div>

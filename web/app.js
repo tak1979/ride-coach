@@ -49,7 +49,7 @@ const setMeta = (key, value) => tx("meta", "readwrite", (s) => s.put({ key, valu
 const touch = () => setMeta("changedAt", Date.now());
 
 // ---------- state ----------
-const S = { runs: [], teachers: [], teacherId: null, selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null,
+const S = { runs: [], teachers: [], selId: null, info: null, vehicles: [], riders: [], vehCache: {}, ridCache: {}, py: null, ready: false, last: null,
   shown: null,      // the result on screen: { runId, key, mainNo, opts, csv, name }
   busy: false, error: "", engineFailed: false, openRow: null, jumpTo: null };
 
@@ -163,9 +163,6 @@ function sortKey(r) {
 }
 async function loadRuns() {
   S.runs = (await allRuns()).sort((a, b) => sortKey(b).localeCompare(sortKey(a)) || b.addedAt - a.addedAt);
-  // the teacher is an uploaded run (its id) or a built-in teacher ("builtin:<id>")
-  S.teacherId = await getMeta("teacherId");
-  if (S.teacherId && !S.runs.some((r) => r.id === S.teacherId) && !builtinTeacher()) S.teacherId = null;
 }
 const el = (tag, className, text) => {
   const e = document.createElement(tag);
@@ -186,13 +183,12 @@ function renderRunList() {
   for (const g of runGroups()) {
     groupHead(g.name, g.runs.length);
     for (const r of g.runs) {
-      const on = r.id === S.selId, teacher = r.id === S.teacherId, open = r.id === S.openRow;
+      const on = r.id === S.selId, open = r.id === S.openRow;
       const { title, sub } = runLabel(r);
       const li = el("li", on ? "sel" : "");
       const pick = el("button", "pickrun");
       pick.setAttribute("aria-pressed", String(on));
       const txt = el("span", "txt"), head = el("b", "", title);
-      if (teacher) head.append(" ", el("span", "badge teacher", "教師"));
       txt.append(head, el("small", "", sub));
       pick.append(el("span", "mark"), txt, el("em", "", on ? "選択中" : ""));
       pick.onclick = () => { if (r.id !== S.selId || (S.error && !S.info)) selectRun(r.id); };
@@ -203,35 +199,14 @@ function renderRunList() {
       li.append(pick, more);
       if (open) {
         const box = el("div", "rowmenu");
-        const tb = el("button", "teach", teacher ? "教師データから外す" : "教師データにする");
-        tb.onclick = async () => { S.openRow = null; await setTeacher(teacher ? null : r.id); };
         const del = el("button", "del danger", "削除");
         del.onclick = () => deleteRun(r);
-        box.append(tb, del);
+        box.append(del);
         li.append(box);
       }
       ul.appendChild(li);
     }
   }
-  // built-in teacher laps (teachers/): always listed, only as a teacher (they are one lap, not a ride to analyse)
-  if (S.teachers.length) groupHead("組み込みの教師データ");
-  for (const b of S.teachers) {
-    const id = `builtin:${b.id}`;
-    const veh = S.vehicles.find((x) => x.id === b.vehicle);
-    const li = el("li", "builtin");
-    const tl = el("label", "tick teacher" + (S.teacherId === id ? " on" : ""));
-    const box = el("input");
-    box.type = "checkbox";
-    box.checked = S.teacherId === id;
-    box.onchange = async () => { await setTeacher(box.checked ? id : null); };
-    tl.append(box, el("span", "", "教師データ"));
-    li.append(el("span", "name", `${b.name}（${veh ? veh.name : b.vehicle}）`), el("span", "badge", "組み込み"), tl);
-    ul.appendChild(li);
-  }
-  // the teacher is another run's best lap: it is not offered when the run being analysed is the teacher itself
-  $("runWarn").innerHTML = S.selId && S.selId === S.teacherId
-    ? '<div class="banner warn">選んでいる走行が教師データでもあります。教師データとは比べず、同じ走行の2番目に速い周と比べます。教師データは別の走行にしてください。</div>'
-    : "";
 }
 async function refreshRuns() {
   await loadRuns();
@@ -242,7 +217,6 @@ async function refreshRuns() {
 async function deleteRun(r) {
   if (!confirm(`「${r.name}」を削除しますか？（バックアップが無いと戻せません）`)) return;
   await delRun(r.id);
-  if (S.teacherId === r.id) await setMeta("teacherId", null);
   if (S.selId === r.id) { S.selId = null; S.error = ""; }
   if (S.shown && S.shown.runId === r.id) S.shown = null;
   S.openRow = null;
@@ -258,10 +232,9 @@ async function saveRunMeta(run, info) {
   run.meta = metaOf(info);
   await updateRun(run.id, { meta: run.meta });
   renderRunList();
-  if (run.id === S.teacherId && S.info) {   // its title (with the course) is also used in the conditions
-    renderCmpOptions($("cmpSel").value);
-    renderCompareNote();
-    renderSummary();
+  if (S.info) {   // another run of this course may have just become something to compare with
+    renderCmpOptions();
+    update();
   }
 }
 async function fillRunMeta() {
@@ -271,21 +244,29 @@ async function fillRunMeta() {
     try { await saveRunMeta(r, py("webapi.inspect", r.csv)); } catch (e) { /* an unreadable log keeps its file name */ }
   }
 }
-async function setTeacher(id) {
-  await setMeta("teacherId", id);
-  await touch();
-  if (S.info) S.error = "";
-  await refreshRuns();
-  if (S.selId) {
-    // choosing a teacher means "compare with it": back to automatic, then the list says so
-    const run = cur();
-    if (id != null && run && run.settings.cmpLap != null) { run.settings = { ...run.settings, cmpLap: null }; await updateRun(run.id, { settings: run.settings }); }
-    if (S.info) renderCmpOptions(id != null ? "" : $("cmpSel").value);
-    renderCompareNote();
-    renderTeacherVehicle();
-    await updateTeacherKappaNote();
-    update();
-  }
+// Before the compare list had it, one 教師データ was chosen for all runs: it becomes each run's default choice
+// (used where it is in that run's list, i.e. the same course), and the old setting goes, in one transaction.
+async function moveTeacherChoice() {
+  const d = await db();
+  await new Promise((resolve, reject) => {
+    const t = d.transaction(["runs", "meta"], "readwrite");
+    const runs = t.objectStore("runs"), meta = t.objectStore("meta");
+    const got = meta.get("teacherId");
+    got.onsuccess = () => {
+      const old = got.result && got.result.value;
+      if (old == null) return;
+      const ref = typeof old === "number" ? `run:${old}` : old;
+      runs.getAll().onsuccess = (e) => {
+        for (const r of e.target.result) {
+          if (ref === `run:${r.id}` || r.settings.cmp != null || r.settings.cmpLap != null) continue;
+          runs.put({ ...r, settings: { ...r.settings, teacher: ref } });
+        }
+        meta.delete("teacherId");
+      };
+    };
+    t.oncomplete = resolve;
+    t.onerror = t.onabort = () => reject(t.error);
+  });
 }
 async function addRun(name, csv) {
   if (!csv || csv.split("\n").length < 5) throw new Error("CSV として読めませんでした");
@@ -347,7 +328,6 @@ async function selectRun(id) {
   }
   renderLapOptions();
   renderInfoNote();
-  renderCompareNote();
   renderTeacherVehicle();
   await updateKappaNote();
   await updateTeacherKappaNote();
@@ -392,8 +372,15 @@ async function renderRiders(value) {
   fillSelect($("riderSel"), items, value);
 }
 // ---------- which laps ----------
-// run.settings.lap: the lap to analyse (null = the best lap). run.settings.cmpLap: what to compare it with
-// (null = automatic: the ticked teacher, else the fastest other lap; a lap number; or "none").
+// run.settings.lap: the lap to analyse (null = the best lap). run.settings.cmp: what to compare it with: ""
+// automatic (the fastest other lap), a lap number, "run:<id>" (that run's best lap, same course), "builtin:<id>"
+// (a teacher lap of this course) or "none". It is written only when chosen on screen. Older records: cmpLap (a lap
+// number or "none") and teacher (the 教師データ chosen before this list had it).
+const cmpOf = (run) => String((run && (run.settings.cmp ?? run.settings.cmpLap ?? run.settings.teacher)) ?? "");
+const courseOf = (run) => (run && run.meta && run.meta.course) || "";
+// what can be compared with besides this run's own laps: only rides and teacher laps of the same course
+const otherRuns = (run) => S.runs.filter((r) => r.id !== run.id && r.meta && r.meta.best && courseOf(r) === courseOf(run));
+const courseTeachers = (run) => (courseOf(run) ? S.teachers.filter((b) => b.course === courseOf(run)) : []);
 const lapItem = (l) => `周 ${l.no}　${l.text}${l.valid ? "" : `（除外した周${l.reason_text ? `: ${l.reason_text}` : ""}）`}`;
 const pickedLap = () => (S.info && $("lapSel").value !== "" ? Number($("lapSel").value) : null);
 const mainLapNo = () => pickedLap() ?? (S.info ? S.info.best_no : null);
@@ -404,7 +391,7 @@ function renderLapOptions() {
   fillSelect($("lapSel"), [["", best ? `ベストラップ（周 ${best.no}　${best.text}）` : "ベストラップ"],
     ...laps.filter((l) => l !== best).map((l) => [String(l.no), lapItem(l)])], (run && run.settings.lap) ?? "");
   applyBestOnly(run ? run.settings.bestOnly ?? run.settings.lap == null : true);
-  renderCmpOptions((run && run.settings.cmpLap) ?? "");
+  renderCmpOptions();
 }
 // 「ベストラップ」 ticked: the analysed lap is the best lap, and the lap list is greyed out
 function applyBestOnly(on) {
@@ -412,16 +399,21 @@ function applyBestOnly(on) {
   if (on) $("lapSel").value = "";
   $("lapSel").disabled = on;
 }
-// the compare list follows the analysed lap: that lap itself is not offered, and "automatic" says what it will be
-function renderCmpOptions(value) {
+// the compare list follows the analysed lap: that lap itself is not offered, and "automatic" says what it will be.
+// A saved choice that is not in the list (yet) shows as automatic and stays saved.
+function renderCmpOptions() {
+  const run = cur();
+  if (!run) return;
   const laps = S.info && S.info.best_no != null ? S.info.laps : [];
   const main = mainLapNo();
   const other = otherLap();
-  const b = builtinTeacher(), t = teacherRun();
-  const auto = b ? `教師データ ${b.name}` : t && t.id !== S.selId ? `教師データ ${runLabel(t).title} のベストラップ`
-    : other ? `${main === S.info.best_no ? "2番目に速い周" : "最速の周"}（周 ${other.no}　${other.text}）` : "比較できる周がありません";
+  const auto = other ? `${main === S.info.best_no ? "2番目に速い周" : "最速の周"}（周 ${other.no}　${other.text}）` : "比較できる周がありません";
   fillSelect($("cmpSel"), [["", `自動: ${auto}`], ...laps.filter((l) => l.no !== main).map((l) => [String(l.no), lapItem(l)]),
-    ["none", "比較しない"]], value);
+    ...otherRuns(run).map((r) => [`run:${r.id}`, `別の走行 ${r.name} のベスト ${r.meta.best}`]),
+    ...courseTeachers(run).map((b) => [`builtin:${b.id}`, `お手本 ${b.name}`]),
+    ["none", "比較しない"]], cmpOf(run));
+  renderTeacherVehicle();   // the box below follows the list: the result's key reads both
+  updateTeacherKappaNote();
 }
 function renderInfoNote() {
   $("infoNote").textContent = S.info ? `${S.info.rows} 点 / ${S.info.laps.length} 周${S.info.has_rpm ? " / 回転数あり" : ""}` : "";
@@ -448,51 +440,38 @@ function renderSummary() {
   if (S.info && main != null) {
     const c = compareTarget(), other = otherLap();
     row("比べる相手", c.kind === "none" ? "比べない" : c.kind === "lap" ? lapText(c.no)
-      : c.kind === "builtin" ? `教師データ ${c.b.name}` : c.kind === "teacher" ? `教師データ ${runLabel(c.t).title} のベスト`
+      : c.kind === "builtin" ? `お手本 ${c.b.name}` : c.kind === "teacher" ? `別の走行 ${runLabel(c.t).title} のベスト`
       : other ? `${lapText(other.no)}（${main === S.info.best_no ? "2番目に速い周" : "最速の周"}）` : "比べられる周がありません");
   }
   const opt = (id) => ($(id).selectedOptions[0] ? $(id).selectedOptions[0].textContent : "");
   row("車種", opt("vehicleSel"));
   if ($("riderSel").value) row("ライダー", opt("riderSel"));
 }
-// what the analysed lap is compared with: the lap chosen in the list, nothing, or (automatic) the ticked
-// teacher's best lap (an uploaded run other than the one analysed, or a built-in teacher), else another lap
+// what the analysed lap is compared with, as the list shows it. "teacher" = another run's best lap (the report
+// calls the compared lap of another log the teacher), "builtin" = a teacher lap that comes with the page
 function compareTarget() {
   const picked = S.info ? $("cmpSel").value : "";
   if (picked === "none") return { kind: "none" };
-  if (picked !== "") return { kind: "lap", no: Number(picked) };
-  const b = builtinTeacher();
-  if (b) return { kind: "builtin", b };
-  const t = teacherRun();
-  if (t && t.id !== S.selId) return { kind: "teacher", t };
-  return { kind: "auto" };
-}
-function renderCompareNote() {
-  const c = compareTarget();
-  if (c.kind === "lap" || c.kind === "none") {
-    $("cmpNote").textContent = builtinTeacher() || teacherRun() ? "教師データとは比べません（「自動」にすると教師データと比べます）" : "";
-    return;
+  if (picked.startsWith("run:")) {
+    const t = S.runs.find((r) => `run:${r.id}` === picked);
+    return t ? { kind: "teacher", t } : { kind: "auto" };
   }
-  $("cmpNote").textContent = c.kind === "builtin" ? `教師データ ${c.b.name} と比べます`
-    : c.kind === "teacher" ? `教師データ ${runLabel(c.t).title} のベストラップと比べます`
-    : teacherRun() ? "同じ走行の周と比べます（教師データが解析する走行と同じため）"
-    : "走行を教師データにすると、「自動」はその走行のベストラップと比べます";
+  if (picked.startsWith("builtin:")) {
+    const b = S.teachers.find((x) => `builtin:${x.id}` === picked);
+    return b ? { kind: "builtin", b } : { kind: "auto" };
+  }
+  return picked !== "" ? { kind: "lap", no: Number(picked) } : { kind: "auto" };
 }
-// the teacher's vehicle is kept on the teacher run itself (its settings.vehicle), so it follows that run
-// to every analysis it is compared with, and is the same choice as when that run is analysed on its own
-const teacherRun = () => S.runs.find((r) => r.id === S.teacherId);  // an uploaded teacher run, or undefined
-// a built-in teacher (teachers/) comes with its own vehicle, which cannot be changed
-const builtinTeacher = () => typeof S.teacherId === "string" && S.teacherId.startsWith("builtin:")
-  ? S.teachers.find((b) => b.id === S.teacherId.slice(8)) || null : null;
+// the other run's vehicle is kept on that run itself (its settings.vehicle), so it follows the run to every
+// analysis it is compared with, and is the same choice as when that run is analysed on its own.
+// A built-in teacher (teachers/) comes with its own vehicle, which cannot be changed.
 function renderTeacherVehicle() {
-  const t = teacherRun();
-  const b = builtinTeacher();
-  const kind = compareTarget().kind;
-  const on = S.vehicles.length > 0 && (kind === "teacher" || kind === "builtin");
+  const c = compareTarget();
+  const on = S.vehicles.length > 0 && (c.kind === "teacher" || c.kind === "builtin");
   $("teacherVehBox").hidden = !on;
   if (!on) return;
-  fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), b ? b.vehicle : vehicleId(t.settings.vehicle) || $("vehicleSel").value);
-  $("teacherVehicleSel").disabled = !!b;
+  fillSelect($("teacherVehicleSel"), S.vehicles.map((v) => [v.id, v.name]), c.kind === "builtin" ? c.b.vehicle : vehicleId(c.t.settings.vehicle) || $("vehicleSel").value);
+  $("teacherVehicleSel").disabled = c.kind === "builtin";
 }
 async function teacherRider(t, veh) {
   // the teacher run's own rider setting, only when it was made for this vehicle
@@ -502,26 +481,28 @@ async function teacherRider(t, veh) {
 }
 async function updateTeacherKappaNote() {
   if ($("teacherVehBox").hidden) return;
-  const b = builtinTeacher();
-  if (b) {
+  const c = compareTarget();
+  if (c.kind === "builtin") {
+    const b = c.b;
     let v;
     try { v = await vehicleData(b.vehicle); } catch (e) { $("teacherKappaNote").textContent = ""; return; }
     const lack = [b.no_throttle && "アクセル開度", b.no_lat_g && "横G"].filter(Boolean);
-    $("teacherKappaNote").textContent = `組み込みデータの車種（変えられません）。教師の κ = ${v.lean_kappa}（車種の初期値）`
+    $("teacherKappaNote").textContent = `お手本の車種（変えられません）。お手本の κ = ${v.lean_kappa}（車種の初期値）`
       + (lack.length ? `。${b.name} は車載動画の音から作ったデータで、${lack.join("・")}はありません` : "");
     return;
   }
-  const t = teacherRun();
-  if (!t) return;
+  if (c.kind !== "teacher") return;
+  const t = c.t;
   const veh = $("teacherVehicleSel").value;
   let v, r;
   try { v = await vehicleData(veh); r = await teacherRider(t, veh); } catch (e) { $("teacherKappaNote").textContent = ""; return; }
   const own = r && r.lean_kappa != null;
-  $("teacherKappaNote").textContent = `教師の κ = ${own ? r.lean_kappa : v.lean_kappa}（${own ? "ライダー設定" : "車種の初期値"}）`;
+  $("teacherKappaNote").textContent = `比べる走行の κ = ${own ? r.lean_kappa : v.lean_kappa}（${own ? "ライダー設定" : "車種の初期値"}）`;
 }
 async function saveTeacherVehicle() {
-  const t = teacherRun();
-  if (!t || $("teacherVehBox").hidden || t.id === S.selId) return;
+  const c = compareTarget();
+  if (c.kind !== "teacher" || $("teacherVehBox").hidden) return;
+  const t = c.t;
   const veh = $("teacherVehicleSel").value;
   if (t.settings.vehicle !== veh) {
     t.settings = { ...t.settings, vehicle: veh };
@@ -542,16 +523,15 @@ async function saveSettings(byUser) {
   const run = cur();
   if (!run) return;
   run.settings = {
+    ...run.settings,   // the compare choice is written by its own list only
     vehicle: $("vehicleSel").value,
     rider: $("riderSel").value,
     // the lap lists are filled only once the log has been read: keep what was saved until then
     bestOnly: $("bestOnly").checked,
     lap: S.info ? pickedLap() : run.settings.lap ?? null,
-    cmpLap: S.info ? $("cmpSel").value || null : run.settings.cmpLap ?? null,
   };
   await updateRun(run.id, { settings: run.settings });
   if (run.settings.vehicle) await setMeta("lastVehicle", run.settings.vehicle);
-  renderCompareNote();
   renderTeacherVehicle();
   await saveTeacherVehicle();
   if (byUser) { if (S.info) S.error = ""; await touch(); }
@@ -846,7 +826,7 @@ function downloadBlob(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);   // iOS asks before saving
 }
 async function exportBackup() {
-  const data = { format: "ride-coach-backup", version: 1, exportedAt: new Date().toISOString(), teacher: S.teacherId, runs: S.runs };
+  const data = { format: "ride-coach-backup", version: 1, exportedAt: new Date().toISOString(), runs: S.runs };
   downloadBlob(new Blob([JSON.stringify(data)], { type: "application/json" }), `ride-coach-backup-${new Date().toISOString().slice(0, 10)}.json`);
   await setMeta("exportedAt", Date.now());
   $("backupMsg").className = "dim";
@@ -858,20 +838,29 @@ async function importBackup(file) {
     const data = JSON.parse(await file.text());
     if (data.format !== "ride-coach-backup" || !Array.isArray(data.runs)) throw new Error("ride-coach のバックアップではありません");
     const have = new Map(S.runs.map((r) => [r.csv, r.id]));   // one log = one run
-    let added = 0, teacherNew = null;
+    const ids = new Map(), fresh = [];   // id in the file -> id here; what was added
     for (const r of data.runs) {
       const { id, ...rest } = r;
       let here = have.get(r.csv);
       if (here == null) {
         here = await tx("runs", "readwrite", (s) => s.add(rest));
         have.set(r.csv, here);
-        added++;
+        fresh.push([here, r.settings || {}]);
       }
-      if (id === data.teacher) teacherNew = here;
+      ids.set(id, here);
     }
-    const newTeacher = !!teacherNew && !S.teacherId;
-    if (newTeacher) await setMeta("teacherId", teacherNew);
-    if (added || newTeacher) await touch();
+    const ref = (x) => (typeof x === "string" && x.startsWith("run:") ? (ids.has(Number(x.slice(4))) ? `run:${ids.get(Number(x.slice(4)))}` : "") : x);
+    // a backup from before the compare list had the teacher: its choice goes to the runs added now only
+    const old = typeof data.teacher === "number" ? ref(`run:${data.teacher}`) : data.teacher;
+    for (const [here, st] of fresh) {
+      const settings = { ...st };
+      if (settings.cmp != null) settings.cmp = ref(settings.cmp);
+      if (settings.teacher != null) settings.teacher = ref(settings.teacher);
+      if (old && old !== `run:${here}` && settings.cmp == null && settings.cmpLap == null) settings.teacher = old;
+      await updateRun(here, { settings });
+    }
+    const added = fresh.length;
+    if (added) await touch();
     await refreshRuns();
     $("backupMsg").className = "dim";
     $("backupMsg").textContent = `${added} 件を読み込みました（同じ走行は重ねません）`;
@@ -904,6 +893,7 @@ async function boot() {
     S.riders = await fetchJson("riders/index.json");
     S.teachers = await fetchJson("teachers/index.json").catch(() => []);
   } catch (e) { $("engineMsg").textContent = "車種の一覧を読めませんでした: " + e.message; }
+  try { await moveTeacherChoice(); } catch (e) { /* tried again at the next start */ }
   await refreshRuns();
   await persistStatus();
   $("addBtn").onclick = () => $("fileInput").click();
@@ -916,9 +906,13 @@ async function boot() {
   $("condBtn").onclick = () => { showCondEdit($("condEdit").hidden); update(); };
   $("vehicleSel").onchange = async () => { $("vehNote").textContent = ""; await renderRiders(""); await saveSettings(true); };
   $("riderSel").onchange = () => saveSettings(true);
-  $("lapSel").onchange = async () => { renderCmpOptions($("cmpSel").value); await saveSettings(true); };
-  $("cmpSel").onchange = () => saveSettings(true);
-  $("bestOnly").onchange = async () => { applyBestOnly($("bestOnly").checked); renderCmpOptions($("cmpSel").value); await saveSettings(true); };
+  $("lapSel").onchange = async () => { renderCmpOptions(); await saveSettings(true); };
+  $("cmpSel").onchange = async () => {
+    const run = cur();
+    if (run) run.settings = { ...run.settings, cmp: $("cmpSel").value };
+    await saveSettings(true);
+  };
+  $("bestOnly").onchange = async () => { applyBestOnly($("bestOnly").checked); renderCmpOptions(); await saveSettings(true); };
   $("teacherVehicleSel").onchange = async () => { await saveTeacherVehicle(); await updateTeacherKappaNote(); await touch(); await backupStatus(); update(); };
   $("runBtn").onclick = runAnalysis;
   $("staleBtn").onclick = runAnalysis;
