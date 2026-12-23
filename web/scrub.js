@@ -456,6 +456,7 @@
     play_.onclick = play;
     show.onclick = () => {
       more.hidden = !more.hidden;
+      show.textContent = more.hidden ? "表示" : "閉じる";
       show.setAttribute("aria-expanded", String(!more.hidden));
       if (alignBox) alignBox.checked = S.align;
       if (bikeBox) bikeBox.checked = S.bike;

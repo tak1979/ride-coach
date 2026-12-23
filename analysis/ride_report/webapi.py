@@ -69,7 +69,8 @@ def inspect(csv_text):
     course = find_course(df.lat.values, df.lon.values)
     return json.dumps({
         "aerial": {"id": photo["id"], "file": photo["file"]} if photo else None,
-        "course": course["short"] if course else None,   # for the run list
+        "course": course["short"] if course else None,   # for the run list (groups)
+        "course_name": course["name"] if course else None,
         "rows": int(len(df)),
         "preset": df.attrs.get("preset"),
         "has_rpm": "rpm" in df,

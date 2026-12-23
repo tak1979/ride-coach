@@ -138,18 +138,22 @@ async function backupStatus() {
 // ---------- runs ----------
 // the ride date and the number of the session, from the file name (2026-10-18_3_dlogLap.dat.csv, 20261018_...)
 const RIDE_DATE = /(20\d\d)[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[-_](\d{1,3})(?!\d))?/;
+// a run is called by its file name; the line under it says what is in it
 function runLabel(r) {
-  const m = r.name.match(RIDE_DATE);
   const meta = r.meta;
-  const course = meta && meta.course;
-  const laps = meta ? `${meta.laps}周　${meta.best ? `ベスト ${meta.best}` : "有効な周なし"}` : "";
-  if (!m) {
-    return { title: r.name.replace(/\.[^.]+$/, "").replace(/_?dlogLap(\.dat)?$/i, "") || r.name,
-             sub: laps + (course ? `　${course}` : "") };
+  return { title: r.name, sub: meta ? `${meta.laps}周　${meta.best ? `ベスト ${meta.best}` : "有効な周なし"}` : "" };
+}
+// the runs by circuit: the circuit ridden most recently first, the logs whose course is not known last
+function runGroups() {
+  const groups = new Map();
+  for (const r of S.runs) {   // already newest first
+    const key = (r.meta && r.meta.course) || "";
+    if (!groups.has(key)) groups.set(key, { key, name: "", runs: [] });
+    const g = groups.get(key);
+    g.runs.push(r);
+    if (key && r.meta.courseName) g.name = r.meta.courseName;
   }
-  const year = Number(m[1]) === new Date().getFullYear() ? "" : `${m[1]}/`;
-  return { title: `${year}${Number(m[2])}/${Number(m[3])}${m[4] ? ` #${Number(m[4])}` : ""}${course ? ` ${course}` : ""}`,
-           sub: laps || r.name };
+  return [...groups.values()].sort((a, b) => !a.key - !b.key).map((g) => ({ ...g, name: g.name || g.key || "コース不明" }));
 }
 function sortKey(r) {
   const m = r.name.match(RIDE_DATE);
@@ -173,34 +177,44 @@ const el = (tag, className, text) => {
 function renderRunList() {
   const ul = $("runList");
   ul.innerHTML = "";
-  for (const r of S.runs) {
-    const on = r.id === S.selId, teacher = r.id === S.teacherId, open = r.id === S.openRow;
-    const { title, sub } = runLabel(r);
-    const li = el("li", on ? "sel" : "");
-    const pick = el("button", "pickrun");
-    pick.setAttribute("aria-pressed", String(on));
-    const txt = el("span", "txt"), head = el("b", "", title);
-    if (teacher) head.append(" ", el("span", "badge teacher", "教師"));
-    txt.append(head, el("small", "", sub));
-    pick.append(el("span", "mark"), txt, el("em", "", on ? "選択中" : ""));
-    pick.onclick = () => { if (r.id !== S.selId || (S.error && !S.info)) selectRun(r.id); };
-    const more = el("button", "icon more", "⋯");
-    more.setAttribute("aria-label", `${title} の操作`);
-    more.setAttribute("aria-expanded", String(open));
-    more.onclick = () => { S.openRow = open ? null : r.id; renderRunList(); };
-    li.append(pick, more);
-    if (open) {
-      const box = el("div", "rowmenu");
-      const tb = el("button", "teach", teacher ? "教師データから外す" : "教師データにする");
-      tb.onclick = async () => { S.openRow = null; await setTeacher(teacher ? null : r.id); };
-      const del = el("button", "del danger", "削除");
-      del.onclick = () => deleteRun(r);
-      box.append(el("div", "dim", r.name), tb, del);
-      li.append(box);
-    }
+  const groupHead = (name, count) => {
+    const li = el("li", "group");
+    li.append(el("h3", "", name));
+    if (count) li.append(el("span", "dim", `${count}本`));
     ul.appendChild(li);
+  };
+  for (const g of runGroups()) {
+    groupHead(g.name, g.runs.length);
+    for (const r of g.runs) {
+      const on = r.id === S.selId, teacher = r.id === S.teacherId, open = r.id === S.openRow;
+      const { title, sub } = runLabel(r);
+      const li = el("li", on ? "sel" : "");
+      const pick = el("button", "pickrun");
+      pick.setAttribute("aria-pressed", String(on));
+      const txt = el("span", "txt"), head = el("b", "", title);
+      if (teacher) head.append(" ", el("span", "badge teacher", "教師"));
+      txt.append(head, el("small", "", sub));
+      pick.append(el("span", "mark"), txt, el("em", "", on ? "選択中" : ""));
+      pick.onclick = () => { if (r.id !== S.selId || (S.error && !S.info)) selectRun(r.id); };
+      const more = el("button", "icon more", "⋯");
+      more.setAttribute("aria-label", `${title} の操作`);
+      more.setAttribute("aria-expanded", String(open));
+      more.onclick = () => { S.openRow = open ? null : r.id; renderRunList(); };
+      li.append(pick, more);
+      if (open) {
+        const box = el("div", "rowmenu");
+        const tb = el("button", "teach", teacher ? "教師データから外す" : "教師データにする");
+        tb.onclick = async () => { S.openRow = null; await setTeacher(teacher ? null : r.id); };
+        const del = el("button", "del danger", "削除");
+        del.onclick = () => deleteRun(r);
+        box.append(tb, del);
+        li.append(box);
+      }
+      ul.appendChild(li);
+    }
   }
   // built-in teacher laps (teachers/): always listed, only as a teacher (they are one lap, not a ride to analyse)
+  if (S.teachers.length) groupHead("組み込みの教師データ");
   for (const b of S.teachers) {
     const id = `builtin:${b.id}`;
     const veh = S.vehicles.find((x) => x.id === b.vehicle);
@@ -226,7 +240,7 @@ async function refreshRuns() {
   await backupStatus();
 }
 async function deleteRun(r) {
-  if (!confirm(`「${runLabel(r).title}」（${r.name}）を削除しますか？（バックアップが無いと戻せません）`)) return;
+  if (!confirm(`「${r.name}」を削除しますか？（バックアップが無いと戻せません）`)) return;
   await delRun(r.id);
   if (S.teacherId === r.id) await setMeta("teacherId", null);
   if (S.selId === r.id) { S.selId = null; S.error = ""; }
@@ -238,7 +252,7 @@ async function deleteRun(r) {
 // laps, best lap and course of each run, for the list (kept with the run; not a change to back up)
 const metaOf = (info) => {
   const best = info.laps.find((l) => l.no === info.best_no);
-  return { course: info.course, laps: info.laps.length, best: best ? best.text : null };
+  return { course: info.course, courseName: info.course_name, laps: info.laps.length, best: best ? best.text : null };
 };
 async function saveRunMeta(run, info) {
   run.meta = metaOf(info);
@@ -252,7 +266,7 @@ async function saveRunMeta(run, info) {
 }
 async function fillRunMeta() {
   for (const r of [...S.runs]) {
-    if (r.meta) continue;
+    if (r.meta && !(r.meta.course && !r.meta.courseName)) continue;   // or saved before groups had full names
     await tick();
     try { await saveRunMeta(r, py("webapi.inspect", r.csv)); } catch (e) { /* an unreadable log keeps its file name */ }
   }

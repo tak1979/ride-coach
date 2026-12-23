@@ -26,7 +26,7 @@
   h2 { margin:0 0 8px; font-size:1.05rem; }
   main { padding:0 12px 60px; max-width:900px; margin:0 auto; }
   section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px; margin:12px 0; }
-  .dim { color:var(--dim); font-size:.85rem; }
+  .dim { color:var(--dim); font-size:.85rem; overflow-wrap:anywhere; }
   button, select, input[type=text] { font:inherit; color:var(--text); background:#223142; border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
   button { min-height:44px; cursor:pointer; }
   button.primary { background:var(--acc); border-color:var(--acc); color:#06121c; font-weight:700; }
@@ -54,11 +54,16 @@
   button.wide { width:100%; font-weight:700; border-color:var(--acc); color:var(--acc); }
   ul.runs { list-style:none; margin:8px 0; padding:0; }
   ul.runs li { display:flex; flex-wrap:wrap; gap:6px; align-items:stretch; margin:6px 0; }
+  ul.runs li.group { flex-wrap:nowrap; align-items:baseline; gap:8px; margin-top:8px; }
+  ul.runs li.group:first-child { margin-top:0; }
+  li.group h3 { margin:0; font-size:.95rem; min-width:0; overflow-wrap:anywhere; }
+  li.group span { flex:0 0 auto; font-size:.8rem; }
   ul.runs li.builtin { border:1px solid var(--line); border-radius:8px; padding:6px 10px; align-items:center; }
   .pickrun { flex:1; min-width:0; display:flex; align-items:center; gap:10px; text-align:left; padding:8px 10px; }
   .pickrun .mark { flex:0 0 auto; width:20px; height:20px; border-radius:50%; border:2px solid var(--dim); }
   .pickrun .txt { flex:1; min-width:0; display:block; }
   .pickrun b, .pickrun small { display:block; overflow-wrap:anywhere; }
+  .pickrun b { font-size:.9rem; }   /* file names are long */
   .pickrun small { color:var(--dim); font-size:.82rem; }
   .pickrun em { flex:0 0 auto; font-style:normal; font-size:.8rem; color:var(--acc); font-weight:700; }
   li.sel .pickrun { border-color:var(--acc); background:#1d3145; }
@@ -76,7 +81,7 @@
   .head h2 { margin:0; }
   #condSummary { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; font-size:.92rem; }
   #condSummary dt { color:var(--dim); }
-  #condSummary dd { margin:0; }
+  #condSummary dd { margin:0; min-width:0; overflow-wrap:anywhere; }
   #condEdit { border-top:1px solid var(--line); margin-top:10px; }
   /* the run button, fixed to the bottom of the screen while there is something to run */
   #runBar { position:fixed; left:0; right:0; bottom:0; z-index:8; background:var(--bg); border-top:1px solid var(--line); padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px)); }
@@ -114,6 +119,7 @@
   .sbrow { display:flex; align-items:center; gap:8px; }
   .sbrow input[type=range] { flex:1; min-width:0; height:44px; margin:0; accent-color:var(--acc); }
   .sbplay, .sbshow { flex:0 0 auto; }
+  .scrubbar .sbshow { min-width:4.4em; }   /* 表示 / 閉じる: the range does not jump */
   .scrubbar .sbplay { width:48px; padding:0; }
   .sbtime { flex:0 0 auto; min-width:5.6em; text-align:right; font-size:.82rem; font-variant-numeric:tabular-nums; color:var(--dim); white-space:nowrap; }
   .sbgauges { display:flex; gap:14px; }
@@ -196,7 +202,7 @@
   </section>
 
   <section id="runsBox">
-    <h2>走行（新しい順）</h2>
+    <h2>走行（サーキット別）</h2>
     <button id="addBtn" class="wide" type="button">＋ CSV を追加</button>
     <input id="fileInput" class="vh" type="file" accept=".csv,text/csv,text/plain" multiple tabindex="-1" aria-hidden="true">
     <div class="dim" style="margin-top:4px">Drogger の CSV（*_dlogLap.dat.csv）</div>
