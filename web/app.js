@@ -217,6 +217,7 @@ async function refreshRuns() {
 async function deleteRun(r) {
   if (!confirm(`「${r.name}」を削除しますか？（バックアップが無いと戻せません）`)) return;
   await delRun(r.id);
+  await dropResult(r.id);
   if (S.selId === r.id) { S.selId = null; S.error = ""; }
   if (S.shown && S.shown.runId === r.id) S.shown = null;
   S.openRow = null;
@@ -303,6 +304,8 @@ async function selectRun(id) {
   const run = cur();
   if (!run) return;
   if (!S.vehicles.length) return;
+  await restoreResult(id);
+  if (S.selId !== id) return;
   const st = run.settings;
   // only YZ250F and WR250X for the analysed run; a teacher-only vehicle (the built-in teachers' bikes) saved
   // on an older run shows the default instead, and is replaced when the run is analysed or its settings change.
@@ -667,6 +670,7 @@ async function runAnalysis() {
       update();
     }
     if (res.pages.length < res.total) throw new Error("ページが足りません");
+    await keepResult(res, shown);
   } catch (e) {
     const why = errText(e);   // the report's own messages already say what to do
     const what = S.drawing ? "残りのページを作れませんでした" : "解析に失敗しました";
@@ -735,6 +739,54 @@ function measure() {
   $("resultBox").style.setProperty("--navh", `${h}px`);
   $("resultBox").style.setProperty("--jump", `${h + (bar ? bar.offsetHeight : 0) + 8}px`);
 }
+// ---------- the last result of each run, kept on this device (not in backups) ----------
+// meta "result:<run id>" = what is on screen for it; "resultIndex" = the ids, newest first. Only results made by
+// this build are used: pages and scrub data belong to the code that made them.
+const KEEP_RESULTS = 10;
+async function editResults(change) {   // change(index, meta store) -> new index, all in one transaction
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const t = d.transaction("meta", "readwrite"), meta = t.objectStore("meta");
+    const got = meta.get("resultIndex");
+    got.onsuccess = () => meta.put({ key: "resultIndex", value: change((got.result && got.result.value) || [], meta) });
+    t.oncomplete = resolve;
+    t.onerror = t.onabort = () => reject(t.error);
+  });
+}
+const dropResult = (id) => editResults((index, meta) => { meta.delete(`result:${id}`); return index.filter((x) => x !== id); });
+async function keepResult(res, shown) {
+  if (!S.runs.some((r) => r.id === shown.runId)) return;
+  const { csv, ...rest } = shown;   // the log itself is already stored with the run
+  const value = { build: BUILD, res: { ...res, pdf: null }, shown: rest };
+  const put = (keep) => editResults((index, meta) => {
+    const next = [shown.runId, ...index.filter((x) => x !== shown.runId)];
+    for (const old of next.slice(keep)) meta.delete(`result:${old}`);
+    meta.put({ key: `result:${shown.runId}`, value });
+    return next.slice(0, keep);
+  });
+  // no room: try once more keeping only this one; then go without (the result is on screen either way)
+  try { await put(KEEP_RESULTS); } catch (e) { try { await put(1); } catch (e2) { /* not kept */ } }
+}
+async function dropOldResults() {
+  for (const id of await getMeta("resultIndex", [])) {
+    const saved = await getMeta(`result:${id}`);
+    if (!saved || saved.build !== BUILD) await dropResult(id);
+  }
+}
+// put the kept result of this run back on screen (works before the engine is ready; only the PDF needs it)
+async function restoreResult(id) {
+  if (S.busy || (S.shown && S.shown.runId === id)) return;
+  let saved;
+  try { saved = await getMeta(`result:${id}`); } catch (e) { return; }
+  const run = cur();
+  if (!saved || saved.build !== BUILD || S.busy || S.selId !== id || !run || (S.shown && S.shown.runId === id)) return;
+  S.last = saved.res;
+  S.shown = { ...saved.shown, csv: run.csv };
+  update();   // the box is visible while the pages go in
+  showResult(saved.res);
+  update();
+}
+
 function showResult(res) {
   const box = $("pages");
   box.innerHTML = "";
@@ -918,6 +970,7 @@ async function boot() {
     S.teachers = await fetchJson("teachers/index.json").catch(() => []);
   } catch (e) { $("engineMsg").textContent = "車種の一覧を読めませんでした: " + e.message; }
   try { await moveTeacherChoice(); } catch (e) { /* tried again at the next start */ }
+  try { await dropOldResults(); } catch (e) { /* tried again at the next start */ }
   await refreshRuns();
   await persistStatus();
   $("addBtn").onclick = () => $("fileInput").click();
