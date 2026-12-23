@@ -211,16 +211,18 @@ function renderRunList() {
 async function refreshRuns() {
   await loadRuns();
   renderRunList();
+  if (cur() && S.info) renderCmpOptions();
   update();
   await backupStatus();
 }
 async function deleteRun(r) {
   if (!confirm(`「${r.name}」を削除しますか？（バックアップが無いと戻せません）`)) return;
+  S.runs = S.runs.filter((x) => x.id !== r.id);
+  if (S.shown && S.shown.runId === r.id) S.shown = null;
   await delRun(r.id);
   await dropResult(r.id);
   await tx("meta", "readwrite", (s) => s.delete(IDBKeyRange.bound(`voffset:${r.id}|`, `voffset:${r.id}|\uffff`)));
   if (S.selId === r.id) { S.selId = null; S.error = ""; }
-  if (S.shown && S.shown.runId === r.id) S.shown = null;
   S.openRow = null;
   await touch();
   await refreshRuns();
@@ -563,15 +565,19 @@ function update() {
   $("resultBox").hidden = !mine;
   $("textBox").hidden = !mine;
   const key = mine ? resultKey() : null;
-  const stale = key != null && key !== S.shown.key;
+  const partial = mine && !!S.shown.partial && !S.busy;
+  const stale = partial || (key != null && key !== S.shown.key);
+  const unchecked = mine && !S.info && !S.ready && !stale;   // a kept result, before it can be compared with the conditions
   $("pages").classList.toggle("stale", stale);
   $("summaryText").classList.toggle("stale", stale);
-  $("staleBar").hidden = !stale;
+  $("staleBar").hidden = !stale && !unchecked;
+  $("staleBtn").hidden = !stale;
+  if (unchecked) $("staleText").textContent = "前回の結果です（今の条件と同じかは、解析の準備ができてから確かめます）。";
   let action = "解析する";
   if (stale) {
     const now = mainLapNo();
     const otherLapNow = S.shown.mainNo != null && now !== S.shown.mainNo;
-    $("staleText").textContent = otherLapNow ? `下は周 ${S.shown.mainNo} の結果です。` : "下は条件を変える前の結果です。";
+    $("staleText").textContent = partial ? "下は途中までの結果です。" : otherLapNow ? `下は周 ${S.shown.mainNo} の結果です。` : "下は条件を変える前の結果です。";
     action = otherLapNow ? `周 ${now} で作り直す` : "この条件で作り直す";
     $("staleBtn").textContent = action;
   }
@@ -653,7 +659,8 @@ async function runAnalysis() {
     res.first_corner = res.total - res.corners.length;
     if (res.scrub) res.scrub.corners = res.corners.length > 0;
     S.last = res;
-    const shown = S.shown = { runId: run.id, key, mainNo, opts, csv: run.csv, name: run.name };
+    // "partial" until every page is there: a result cut short is offered to be made again
+    const shown = S.shown = { runId: run.id, key, mainNo, opts, csv: run.csv, name: run.name, partial: true };
     if (window.rideCoachCount) window.rideCoachCount("analysis-run");   // 回数だけ（中身なし）。web/analytics.js
     showResult(res);
     showMetrics();
@@ -672,16 +679,19 @@ async function runAnalysis() {
       update();
     }
     if (res.pages.length < res.total) throw new Error("ページが足りません");
+    shown.partial = false;
     await keepResult(res, shown);
   } catch (e) {
     const why = errText(e);   // the report's own messages already say what to do
     const what = S.drawing ? "残りのページを作れませんでした" : "解析に失敗しました";
     if (S.selId === run.id) S.error = `${what}: ${why}` + (why.endsWith("ください") ? "" : "。「変更」で条件を直すか、別の走行を選んで、もう一度押してください。");
   } finally {
-    if (S.ready) S.py.runPython("webapi.analyze_end()");
+    // Python may be dead by now (out of memory): the screen is freed all the same
+    try { if (S.ready) S.py.runPython("webapi.analyze_end()"); } catch (e) { /* nothing to tidy then */ }
     S.drawing = null;
     S.busy = false;
     update();
+    if (S.selId && S.selId !== run.id) restoreResult(S.selId);   // chosen while this one was being analysed
   }
 }
 // only the PDF, from the same log and conditions as the result on screen (the screen stays as it is)
@@ -921,7 +931,9 @@ async function importBackup(file) {
       const { id, ...rest } = r;
       let here = have.get(r.csv);
       if (here == null) {
-        here = await tx("runs", "readwrite", (s) => s.add(rest));
+        // references to other runs go in only once their ids here are known (below)
+        const { cmp, teacher, ...plain } = r.settings || {};
+        here = await tx("runs", "readwrite", (s) => s.add({ ...rest, settings: plain }));
         have.set(r.csv, here);
         fresh.push([here, r.settings || {}]);
       }
@@ -943,7 +955,10 @@ async function importBackup(file) {
     $("backupMsg").className = "dim";
     $("backupMsg").textContent = `${added} 件を読み込みました（同じ走行は重ねません）`;
     if (S.ready) await fillRunMeta();
-  } catch (e) { $("backupMsg").className = "banner err"; $("backupMsg").textContent = "読み込めませんでした: " + e.message; }
+  } catch (e) {
+    $("backupMsg").className = "banner err"; $("backupMsg").textContent = "読み込めませんでした: " + e.message;
+    await refreshRuns();   // some may have been added before it stopped
+  }
 }
 
 // ---------- shared file (Android "share" -> this app) ----------

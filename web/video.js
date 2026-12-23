@@ -18,7 +18,7 @@ const PY_FILES = ["__init__.py", "geo.py", "gearing.py", "laps.py", "loader.py",
 
 const S = {
   py: null, runs: [], run: null, vehicles: [], riders: [], vehicle: null, rider: null,
-  tel: null, overlay: null, tvs: [], file: null, input: null, info: null, offset: 0, sync: null, url: null, conv: null, raf: 0, lapsIn: [],
+  tel: null, overlay: null, gen: 0, tvs: [], file: null, input: null, info: null, offset: 0, sync: null, url: null, conv: null, raf: 0, lapsIn: [],
 };
 window.__rc = S;   // for the automated browser test
 
@@ -87,7 +87,11 @@ async function renderRiders(value) {
   const veh = $("vehicleSel").value;
   fillSelect($("riderSel"), [["", "設定なし（車種の初期値）"], ...S.riders.filter((r) => !r.vehicle || r.vehicle === veh).map((r) => [r.id, r.name])], value || "");
 }
+// Each new run, video or search moves the generation on; work begun before that drops its result.
 async function loadRun() {
+  S.gen++;
+  $("syncBar").hidden = true;
+  cancelAnimationFrame(S.raf);   // the preview draws the run that is being left
   const id = Number($("runSel").value);
   S.run = S.runs.find((r) => r.id === id) || null;
   S.tel = null; S.overlay = null;
@@ -101,6 +105,7 @@ async function loadRun() {
   await buildTelemetry();
 }
 async function buildTelemetry() {
+  S.gen++;
   if (!S.run) return;
   $("runMsg").textContent = "走行ログを読んでいます…";
   await tick();
@@ -149,6 +154,7 @@ async function shotTime(input, file) {
 }
 
 async function openVideo(file) {
+  const gen = ++S.gen;
   S.file = file;
   $("syncBox").hidden = true; $("outBox").hidden = true; $("lapBox").hidden = true;
   if (S.input) { try { S.input.dispose?.(); } catch { /* ignore */ } }
@@ -162,12 +168,14 @@ async function openVideo(file) {
     if (!at) throw new Error("この動画には音声がありません。エンジン音で時刻を合わせるには、音声つきの動画が必要です");
     const dur = await input.computeDuration();
     const canDecode = await vt.canDecode();
+    if (gen !== S.gen) return;
     S.input = input;
     S.info = { w: vt.displayWidth, h: vt.displayHeight, dur, codec: vt.codec, canDecode };
     if (!canDecode) {
       throw new Error(`この動画の形式（${vt.codec}）を、このブラウザでは読めません。Chrome か Edge の最新版で開いてください（H.265 の動画は、パソコンによっては読めません）`);
     }
     const shot = await shotTime(input, file);
+    if (gen !== S.gen) return;
     $("videoMsg").textContent = `${vt.displayWidth}×${vt.displayHeight} / ${fmtLap(dur, 1)} / ${vt.codec}`
       + (shot ? ` / 撮影 ${shot.text}（${shot.from}）` : "");
     S.url = URL.createObjectURL(file);
@@ -177,8 +185,10 @@ async function openVideo(file) {
     $("audioStart").value = "0";
     $("syncBox").hidden = false;
     const kept = await getMeta(offsetKey());
+    if (gen !== S.gen) return;
     if (kept) useKept(kept.offset); else await runSync(0);
   } catch (e) {
+    if (gen !== S.gen) return;
     $("videoMsg").innerHTML = "";
     const b = document.createElement("div"); b.className = "banner err"; b.textContent = e.message || String(e);
     $("videoMsg").appendChild(b);
@@ -221,13 +231,16 @@ async function extractAudio(start) {
   return toMono16k([all], rate);
 }
 async function runSync(start) {
+  const gen = ++S.gen;
   $("syncMsg").textContent = "エンジン音と走行ログの回転数を重ねて、時刻を合わせています…";
   $("syncNote").textContent = "";
   $("syncBar").hidden = false; $("syncBar").value = 0;
   await tick();
   try {
     const audio = await extractAudio(start);
+    if (gen !== S.gen) return;
     const r = await syncByEngineSound(audio, S.tel.rt, S.tel.rpm, { audioStart: start, onProgress: (p) => ($("syncBar").value = Math.round(p * 100)) });
+    if (gen !== S.gen) return;
     S.sync = r; S.offset = r.offset;
     const words = { high: ["ok", "確かさ: 高い。ほぼ合っています"], medium: ["warn", "確かさ: 中くらい。再生して針と音を確かめてください"], low: ["err", "確かさ: 低い。エンジン音が小さいか、別の走行かもしれません。下の「うまく合わないとき」を見てください"] }[r.confidence];
     $("syncMsg").innerHTML = "";
@@ -237,15 +250,17 @@ async function runSync(start) {
     fillSelect($("candSel"), r.candidates.map((c, i) => [i, `${i + 1}. ログの ${c.offset.toFixed(2)} 秒（点数 ${c.score.toFixed(1)}）`]), 0);
     S.audioStart = start;
     if (r.confidence === "high") await keepOffset();   // a doubtful match is kept only once adjusted by hand
+    if (gen !== S.gen) return;
     afterSync();
   } catch (e) {
+    if (gen !== S.gen) return;
     $("syncMsg").innerHTML = "";
     const b = document.createElement("div"); b.className = "banner err"; b.textContent = e.message || String(e);
     $("syncMsg").appendChild(b);
     S.offset = 0; S.sync = null;
     afterSync();
   } finally {
-    $("syncBar").hidden = true;
+    if (gen === S.gen) $("syncBar").hidden = true;
   }
 }
 function afterSync() {
