@@ -167,6 +167,51 @@
   #viewerBar { position:fixed; left:0; right:0; bottom:0; z-index:11; }
   #viewerBar .scrubbar { border-radius:0; border-width:1px 0 0; }
   progress { width:100%; }
+  .drop { display:none; position:fixed; inset:12px; z-index:30; align-items:center; justify-content:center; border:3px dashed var(--acc); border-radius:14px; background:#101820e0; font-size:1.4rem; font-weight:700; pointer-events:none; }
+  body.dropping .drop { display:flex; }
+  .pages .page { cursor:pointer; }
+  @media (hover:hover) {
+    button:hover:not(:disabled), select:hover { border-color:var(--acc); }
+    .pages .page:hover { box-shadow:0 0 0 2px var(--acc); }
+  }
+  /* wide screens (a PC): what to analyse on the left, always in view; the result on the right */
+  .pc { display:none; }
+  @media (min-width:1080px) {
+    .pc { display:block; }
+    body { padding-bottom:0 !important; }
+    header { max-width:1760px; margin:0 auto; padding:14px 20px 6px; }
+    main { max-width:1760px; padding:0 20px 40px; display:grid; grid-template-columns:400px minmax(0, 1fr); column-gap:20px; align-items:start; }
+    #persistBanner, #buildInfo { grid-column:1 / -1; }
+    #side { position:sticky; top:0; max-height:100vh; overflow-y:auto; padding-bottom:var(--runbar, 0px); }
+    #runBar { left:max(20px, calc((100% - 1760px) / 2 + 20px)); right:auto; width:400px; padding:8px 0 12px; }
+    .pickrun em { display:none; }   /* the round mark says it; the file name needs the width */
+    #menu { right:20px; }
+    #emptyBox { min-height:min(420px, 60vh); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-style:dashed; }
+    #work:has(#resultBox:not([hidden])) #emptyBox { display:none; }
+    #resultNav { display:flex; max-height:none; }
+    #resultNav button { flex:1 1 40px; }
+    #resultNav #copyTop, #resultNav #pdfBtn { flex:0 0 84px; }
+    /* one whole page fits under the bars (a fixed height for them: the pages must not change size when the bar opens or a message shows) */
+    .pages .page { width:100%; max-width:max(760px, calc((100vh - 140px) * 1.414)); margin:0 auto; }
+    /* seek bar and gauges side by side */
+    .scrubbar { display:flex; flex-wrap:wrap; align-items:center; gap:0 20px; }
+    .scrubbar .sbrow { flex:3 1 0; }
+    .scrubbar .sbgauges { flex:2 1 0; margin:0; }
+    .scrubbar .sbmore { flex:1 0 100%; padding-bottom:4px; }
+    .scrubbar .sbmore:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:0 24px; }
+    .sbsteps { margin-top:6px; }
+    #viewerBody { width:100%; }
+    /* corner screen: the map and the table beside the graphs, which are as wide as lets speed and lateral G fit the height */
+    #cvPaper { max-width:1600px; display:grid; grid-template-columns:minmax(0, 1fr) clamp(400px, calc((100vh - 330px) * .97), 50%); grid-template-rows:auto auto 1fr auto; column-gap:12px; align-items:start; }
+    #cvStale { grid-area:1 / 1 / 2 / 3; }
+    #cvLeft { grid-area:2 / 1; }
+    #cvTable { grid-area:3 / 1; }
+    #cvRight { grid-area:2 / 2 / 4 / 3; }
+    #cvRadius { grid-area:4 / 2; }
+    #cvPaper details { grid-area:4 / 1; }
+    #cvNav { padding:0 8px 6px; }
+    #updateBar { left:auto !important; bottom:12px !important; width:440px; }
+  }
 </style>
 </head>
 <body>
@@ -187,6 +232,7 @@
 <main>
   <div id="persistBanner"></div>
 
+  <div id="side">
   <section id="engineBox">
     <div id="engineMsg" class="dim">解析エンジンを準備しています（初回は数十秒かかります）…</div>
     <progress id="engineBar" max="100" value="5"></progress>
@@ -232,6 +278,19 @@
     </div>
   </section>
 
+<div id="runBar" hidden>
+  <div id="runErr" class="banner err" role="alert" hidden></div>
+  <div id="runMsg" class="dim" role="status"></div>
+  <button id="runBtn" class="primary" type="button" disabled>解析する</button>
+</div>
+  </div>
+
+  <div id="work">
+  <section id="emptyBox" class="pc">
+    <b>解析の結果はここに出ます</b>
+    <span class="dim">左の「＋ CSV を追加」で走行を選ぶか、CSV をこの画面にドロップしてから、「解析する」を押してください。</span>
+  </section>
+
   <section id="resultBox" hidden>
     <h2>結果</h2>
     <div id="resultHead">
@@ -243,10 +302,10 @@
     </div>
     <div id="staleBar" class="banner warn" hidden><span id="staleText"></span><button id="staleBtn" type="button" class="primary"></button></div>
     <div id="scrubHost" hidden>
-      <div class="dim">下のバーを動かすと、周のスタートからの時間に合わせて各ページに縦線・点が出て、その時刻の値が見られます（オレンジ＝解析した周、青＝比較周を同じ周内の時間で）。</div>
+      <div class="dim">下のバーを動かすと、周のスタートからの時間に合わせて各ページに縦線・点が出て、その時刻の値が見られます（オレンジ＝解析した周、青＝比較周を同じ周内の時間で）。<span class="pc">キー: スペース＝再生・一時停止、← →＝0.1秒ずつ、Esc＝開いた画面を閉じる</span></div>
     </div>
     <div id="pages" class="pages"></div>
-    <div class="dim">コーナーのページをタップするとスマホ向けの画面、概要のページは拡大です。</div>
+    <div class="dim">コーナーのページを押すとコーナーの画面、概要のページは拡大です。</div>
   </section>
 
   <section id="textBox" hidden>
@@ -267,13 +326,9 @@
     <div id="backupState" class="dim" style="margin-top:8px"></div>
     <div id="backupMsg" class="dim" role="status"></div>
   </section>
+  </div>
   <div id="buildInfo" class="dim" style="text-align:center"></div>
 </main>
-<div id="runBar" hidden>
-  <div id="runErr" class="banner err" role="alert" hidden></div>
-  <div id="runMsg" class="dim" role="status"></div>
-  <button id="runBtn" class="primary" type="button" disabled>解析する</button>
-</div>
 <div id="corner" hidden role="dialog" aria-modal="true" aria-label="コーナーの画面">
   <div id="cvTop">
     <button id="cvBack" type="button" aria-label="結果の一覧へ戻る">‹ 戻る</button>
@@ -284,21 +339,28 @@
     <nav id="cvNav" aria-label="コーナー"></nav>
     <div id="cvPaper">
       <p id="cvStale" hidden>条件を変える前の結果です。</p>
+      <div id="cvLeft">
       <div class="cvMap"><div id="cvMap"></div><small id="cvCredit"></small></div>
       <p id="cvTake"></p>
+      </div>
+      <div id="cvRight">
       <div class="cvCap"><b>速度</b><span id="cvV"></span>km/h</div>
       <div class="cvGraph" id="cvG1"></div>
       <div class="cvCap"><b>横G</b><span id="cvA"></span><small>点線の薄い色はアクセル開度（右の目盛り %）</small></div>
       <div class="cvGraph" id="cvG2"></div>
       <div class="cvAxis" id="cvAx"></div>
+      </div>
       <table id="cvTable"></table>
+      <div id="cvRadius">
       <div class="cvCap"><b>旋回半径</b>m</div>
       <div class="cvGraph" id="cvG3"></div>
+      </div>
       <details><summary>記号の見方</summary><ul id="cvKey"></ul></details>
     </div>
   </div>
   <div id="cvBar"></div>
 </div>
+<div class="drop" aria-hidden="true">CSV をここにドロップ</div>
 <div id="viewer"><button id="viewerClose">閉じる</button><div id="viewerBody"></div><div id="viewerBar"></div></div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>
 <script src="analytics.js?v=__BUILD__"></script>

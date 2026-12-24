@@ -43,6 +43,20 @@
   .steps { margin:0; padding-left:1.2em; }
   .big { font-size:1.05rem; }
   details > summary { cursor:pointer; color:var(--dim); margin-top:8px; }
+  /* wide screens: the log and the video on the left, the preview and the export on the right */
+  .pc { display:none; }
+  @media (min-width:1080px) {
+    header { max-width:1760px; margin:0 auto; padding:14px 20px 6px; }
+    main { max-width:1760px; padding:0 20px 40px; display:grid; grid-template-columns:400px minmax(0, 1fr); column-gap:20px; align-items:start; }
+    #supportBanner, #buildInfo { grid-column:1 / -1; }
+    #side { position:sticky; top:0; max-height:100vh; overflow-y:auto; }
+    #side .grid2 { grid-template-columns:1fr; gap:0; }
+    #side input[type=file] { max-width:100%; }
+    .stage { max-width:max(640px, calc((100vh - 300px) * 1.778)); margin:0 auto; }
+    #resultVideo { display:block; max-width:max(640px, calc((100vh - 200px) * 1.778)); margin:8px auto 0; }
+    #emptyBox { min-height:min(420px, 60vh); display:flex; align-items:center; justify-content:center; text-align:center; border-style:dashed; }
+    #work:has(#syncBox:not([hidden])) #emptyBox { display:none; }
+  }
 </style>
 </head>
 <body>
@@ -53,6 +67,7 @@
 <main>
   <div id="supportBanner"></div>
 
+  <div id="side">
   <section id="engineBox">
     <div id="engineMsg" class="dim">準備しています（初回は数十秒かかります）…</div>
     <progress id="engineBar" max="100" value="5"></progress>
@@ -78,6 +93,11 @@
     <input id="videoInput" type="file" accept="video/mp4,video/quicktime,.mp4,.mov,.m4v" style="display:block;margin-top:8px;color:var(--text)">
     <div id="videoMsg" class="dim" style="margin-top:8px"></div>
   </section>
+
+  </div>
+
+  <div id="work">
+  <section id="emptyBox" class="pc dim">左で走行ログと動画を選ぶと、ここにプレビューと書き出しが出ます。</section>
 
   <section id="syncBox" hidden>
     <h2>3. 時刻を合わせる</h2>
@@ -148,6 +168,7 @@
       <video id="resultVideo" controls playsinline style="width:100%;margin-top:8px;border-radius:6px;background:#000"></video>
     </div>
   </section>
+  </div>
   <div id="buildInfo" class="dim" style="text-align:center"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.27.7/full/pyodide.js" integrity="sha384-90so5tCKvl0xs9agU29IMKlAVzhfzFX7QO//YxQkRhJG58bBZrFN+2ZTRB026X5X" crossorigin="anonymous"></script>

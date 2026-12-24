@@ -369,6 +369,13 @@
     S.raf = requestAnimationFrame(step);
   }
 
+  /** A small step from the keyboard, inside the stretch the corner screen shows (whole = the bar on screen covers the whole lap). */
+  function nudge(d, whole) {
+    if (!S.data) return;
+    stop();
+    setT(S.win && !whole ? Math.min(Math.max(S.t + d, S.win[0]), S.win[1]) : S.t + d);
+  }
+
   /** A seek bar element. Every bar made is kept in step with the others (the one above the pages, the one in the big
    *  view and the corner screen's). range: [from, to] seconds when the bar covers only a stretch of the lap. */
   function makeBar({ range: win } = {}) {
@@ -479,7 +486,7 @@
     S.win = null;
   }
 
-  const api = { reset, attachPage, makeBar, setT, stop, active: () => !!S.data, time: () => S.t, onTime: (f) => listeners.push(f),
+  const api = { reset, attachPage, makeBar, setT, stop, nudge, toggle: () => { if (S.data) play(); }, active: () => !!S.data, time: () => S.t, onTime: (f) => listeners.push(f),
     setWindow: (w) => { S.win = w; }, at, timeAt, state, positions, readout, gaugeSpec, gaugeValues, cmpTime, sectorNo, accelerating, bikeShapes, heading, setAlign: (v) => { S.align = !!v; } };
   if (typeof window !== "undefined") window.RideScrub = api;
 })();

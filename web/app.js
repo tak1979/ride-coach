@@ -986,6 +986,55 @@ async function takeShared() {
   } catch (e) { alert("共有されたファイルを開けませんでした: " + e.message); }
 }
 
+// ---------- PC: keys and dropped files ----------
+const viewerOpen = () => $("viewer").style.display === "block";
+let byTab = false;   // the focus was moved with the Tab key, not by a click
+function onKey(e) {
+  if (e.key === "Tab") byTab = true;
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const layer = viewerOpen() ? $("viewer") : RideCorner.isOpen() ? $("corner") : null;
+  if (e.key === "Escape") {
+    if (!$("menu").hidden) { $("menu").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); } else if (layer) goBack();
+    return;
+  }
+  const step = { ArrowLeft: -0.1, ArrowRight: 0.1 }[e.key];
+  if ((!step && e.key !== " ") || !RideScrub.active() || (!layer && $("resultBox").hidden)) return;
+  const at = e.target.closest ? e.target : document.body;
+  if (at.closest("select, textarea, input:not([type=range])")) return;   // these use the keys themselves
+  if (e.key === " ") {
+    // a button reached with the Tab key is pressed as usual; one that was only clicked before is not pressed again
+    const button = at.closest("button, a, summary");
+    if (button && byTab && (!layer || layer.contains(button))) return;
+    if (button) button.blur();
+    if (!e.repeat) RideScrub.toggle();
+  } else RideScrub.nudge(step, viewerOpen());
+  e.preventDefault();
+}
+function hookDrop() {
+  const files = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  let off = 0;
+  const mark = (on) => { clearTimeout(off); document.body.classList.toggle("dropping", on); };
+  document.addEventListener("dragover", (e) => {
+    if (!files(e)) return;
+    e.preventDefault();   // otherwise the browser leaves the page for the file
+    const free = !document.body.classList.contains("layered");
+    e.dataTransfer.dropEffect = free ? "copy" : "none";
+    mark(free);
+  });
+  document.addEventListener("dragleave", () => { clearTimeout(off); off = setTimeout(() => mark(false), 150); });
+  document.addEventListener("drop", async (e) => {
+    if (!files(e)) return;
+    e.preventDefault();
+    mark(false);
+    if (document.body.classList.contains("layered")) return;
+    // the file dialog filters by type, a drop does not: look at the name and size before reading (a video is several GB)
+    const all = [...e.dataTransfer.files], good = all.filter((f) => /\.(csv|txt)$/i.test(f.name) && f.size < 100e6);
+    await handleFiles(good);
+    const bad = all.filter((f) => !good.includes(f)).map((f) => f.name);
+    if (bad.length) $("addMsg").textContent = `CSV ではないか大きすぎるため追加していません: ${bad.join("、")}${bad.some((n) => /\.json$/i.test(n)) ? "（バックアップは「バックアップ」の「読み込む」から選んでください）" : ""}`;
+  });
+}
+
 // ---------- start ----------
 async function boot() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
@@ -1045,6 +1094,9 @@ async function boot() {
   history.scrollRestoration = "manual";   // back only closes what is on top; the list stays where it was (or goes to 概要)
   window.addEventListener("popstate", onBack);
   document.addEventListener("scrubsize", measure);
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("pointerdown", () => { byTab = false; }, true);
+  hookDrop();
   initEngine();
   await takeShared();
   if (!S.selId && S.runs.length) await selectRun(S.runs[0].id);
