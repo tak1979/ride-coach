@@ -1,8 +1,8 @@
 """Assemble the static site that GitHub Pages serves.
 
-    python web/build_site.py [out_dir]        (default: _site)
+    python web/build_site.py [out_dir] [font_cache]        (default: _site)
 
-Copies web/ (the pages: analysis and video, and web/vendor/), analysis/ride_report/*.py (run by Pyodide in the browser), vehicles/*.json,
+Copies web/ (the pages: analysis, video and chase view, and web/vendor/), analysis/replay3d/, analysis/ride_report/*.py (run by Pyodide in the browser), vehicles/*.json,
 riders/*.json and teachers/ (built-in teacher laps). Writes small index files the page reads:
 pyfiles.json, vehicles/index.json, riders/index.json.
 The Japanese font (M PLUS 1p, SIL OFL) is downloaded here, not stored in the repository.
@@ -24,6 +24,10 @@ VENDOR_FILES = ["mediabunny.min.mjs", "LICENSE-mediabunny.txt"]   # web/vendor/:
 
 
 DEFAULT_VEHICLE = "yz250f_2020"
+
+REPLAY_PAGES = ["replay.html", "replay.js", "replay-gl.js", "replay-pose.js", "replay-hud.js", "replay-export.js", "replay-worker.js"]
+REPLAY_DATA = ["replay-model.json"]
+REPLAY_PY = ["replay_core.py", "bridge.py", "web_settings.json", "pose.json"]   # analysis/replay3d/, read by the worker
 
 def make_icon(path, size):
     """A plain PNG made with the standard library: dark tile, blue ring (a lap), orange dot (the rider)."""
@@ -118,9 +122,19 @@ def build(out, font_cache=None):
         shutil.copy(ROOT / "teachers" / f"{t['id']}.csv", out / "teachers" / f"{t['id']}.csv")
     (out / "teachers" / "index.json").write_text(json.dumps(teachers, ensure_ascii=False), encoding="utf-8")
 
+    for name in REPLAY_PAGES:
+        text = (ROOT / "web" / name).read_text(encoding="utf-8")
+        (out / name).write_text(text.replace("__BUILD__", build_id), encoding="utf-8")
+    for name in REPLAY_DATA:
+        shutil.copy(ROOT / "web" / name, out / name)
+    (out / "replay3d").mkdir()
+    for name in REPLAY_PY:
+        shutil.copy(ROOT / "analysis" / "replay3d" / name, out / "replay3d" / name)
+
     fetch_fonts(out / "fonts", Path(font_cache) if font_cache else None)
     return out
 
 
 if __name__ == "__main__":
-    print("built", build(sys.argv[1] if len(sys.argv) > 1 else ROOT / "_site", sys.argv[2] if len(sys.argv) > 2 else None))
+    args = sys.argv[1:]
+    print("built", build(args[0] if args else ROOT / "_site", args[1] if len(args) > 1 else None))

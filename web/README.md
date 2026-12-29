@@ -8,9 +8,10 @@ Drogger の `*_dlogLap.dat.csv` を選ぶと、ブラウザの中だけで解析
 | `index.html` / `app.js` | 画面と動き。走行の保存（IndexedDB）、設定、結果表示、コピー用テキスト、バックアップ |
 | `scrub.js` | 結果ページのシークバー（周内の時間）。図の上の時刻カーソルと、その時刻の値の表示 |
 | `corner.js` | コーナー画面（スマホは縦組み、PC は地図とグラフを横並び）。コーナーページの SVG から地図とグラフを切り出し、数字は文字の表にする |
+| `replay.html` / `replay*.js` | 追走映像。走行ログの 1 周を追走視点・ヘルメット視点の 3D で再生し、MP4 に書き出す。下ごしらえは `analysis/replay3d/`。コースファイル（`.rrc`）はリポジトリに含めず、管理者からユーザーに渡す |
 | `sw.js` | オフライン用のキャッシュと、Android の共有（Web Share Target）の受け口 |
 | `manifest.webmanifest` | ホーム画面に追加するための設定。CSV の共有先として出る |
-| `build_site.py` | Pages に載せる一式（`_site/`）を組み立てる。`analysis/ride_report/*.py`・`vehicles/`・`riders/`・`teachers/`（組み込みの教師データ）・アイコン・日本語フォント（M PLUS 1p、OFL。ビルド時にダウンロードしリポジトリには入れない）を集める |
+| `build_site.py` | Pages に載せる一式（`_site/`）を組み立てる。`analysis/ride_report/*.py`・`vehicles/`・`riders/`・`teachers/`（組み込みの教師データ）・`analysis/replay3d/`（追走映像の下ごしらえ）・アイコン・日本語フォント（M PLUS 1p、OFL。ビルド時にダウンロードしリポジトリには入れない）を集める |
 
 ## 使い方（利用者）
 1. ページを開き、ホーム画面に追加する（バックアップの書き出しをこまめに）。

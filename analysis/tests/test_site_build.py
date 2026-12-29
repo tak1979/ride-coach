@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -46,6 +47,25 @@ def test_site_has_everything_the_page_loads(tmp_path, monkeypatch):
     assert json.loads((out / "riders" / "index.json").read_text(encoding="utf-8"))[0]["vehicle"] == "yz250f_2020"
     manifest = json.loads((out / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert manifest["share_target"]["method"] == "POST"
+
+
+def test_the_chase_view_is_part_of_the_site(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_site, "fetch_fonts", lambda dest, cache: dest.mkdir(parents=True))
+    out = build_site.build(tmp_path / "site")
+    assert 'href="replay.html"' in (out / "index.html").read_text(encoding="utf-8")
+    assert not list(out.rglob("*.rrc"))  # the course file is handed over separately
+    for name in (*build_site.REPLAY_PAGES, *build_site.REPLAY_DATA, *(f"replay3d/{n}" for n in build_site.REPLAY_PY)):
+        assert (out / name).exists(), name
+    stamp = json.loads((out / "version.json").read_text())["build"]
+    for name in ("replay.html", "replay.js", "replay-worker.js"):
+        text = (out / name).read_text(encoding="utf-8")
+        assert "__BUILD__" not in text and stamp in text, name
+    # the worker loads the same Pyodide as the pages do, checked by the same hash
+    worker, index = ((out / n).read_text(encoding="utf-8") for n in ("replay-worker.js", "index.html"))
+    sri = re.search(r"sha384-[A-Za-z0-9+/]{64}", index).group(0)
+    assert sri in worker and "/pyodide/v0.27.7/full/" in worker and "/pyodide/v0.27.7/full/" in index
+    assert set(re.findall(r"https?://([a-z0-9.-]+)", "".join(
+        (out / n).read_text(encoding="utf-8") for n in build_site.REPLAY_PAGES))) <= {"cdn.jsdelivr.net"}
 
 
 def test_page_uses_no_other_hosts():

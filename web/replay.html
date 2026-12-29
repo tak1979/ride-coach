@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>追走映像（YZ250F 走行解析）</title>
+<meta name="theme-color" content="#101820">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg:#101820; --card:#1a2530; --line:#2c3a48; --text:#e8eef4; --dim:#93a4b5; --acc:#3b9ae1; --warn:#f0a030; }
+  * { box-sizing: border-box; }
+  [hidden] { display:none !important; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  #stage { position:relative; width:100%; aspect-ratio:16/9; background:#000; }
+  #view { position:absolute; inset:0; width:100%; height:100%; display:block; }
+  /* the meters keep clear of the notch and the home bar */
+  #hud { position:absolute; left:env(safe-area-inset-left); top:0; width:calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right)); height:calc(100% - env(safe-area-inset-bottom)); pointer-events:none; }
+  .panel { padding:8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); max-width:900px; margin:0 auto; }
+  button, select { font:inherit; color:var(--text); background:#223142; border:1px solid var(--line); border-radius:8px; padding:8px 12px; min-height:44px; }
+  button:disabled, select:disabled { opacity:.5; }
+  .row { display:flex; gap:8px; align-items:center; margin:8px 0; flex-wrap:wrap; }
+  .row select { flex:1; min-width:10rem; }
+  #seek { flex:1; min-width:8rem; height:44px; accent-color:var(--acc); }
+  #status { margin:8px 0; }
+  .warn { background:#3a2c10; border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin:8px 0; }
+  #notes { font-size:13px; color:var(--dim); margin:8px 0; padding-left:1.2em; }
+  progress { width:100%; }
+  .exporting canvas { object-fit:contain; }
+  .key { display:inline-block; width:.9em; height:.9em; margin:0 .2em 0 .5em; vertical-align:-.05em; }
+  a { color:var(--acc); }
+  /* a phone held sideways: the picture fills the screen, the rest is below it */
+  @media (orientation: landscape) and (max-height: 600px) {
+    #stage { aspect-ratio:auto; height:100vh; height:100dvh; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="view"></canvas><canvas id="hud" hidden></canvas></div>
+<div class="panel">
+  <div class="row">
+    <button id="play" disabled>▶ 再生</button>
+    <input id="seek" type="range" min="0" max="0" value="0" step="1" disabled aria-label="再生位置">
+  </div>
+  <div class="row"><select id="viewSel" aria-label="視点"><option value="chase">追走視点（後ろから）</option><option value="helmet">ヘルメット視点</option></select></div>
+  <div class="row"><button id="exportBtn" disabled>🎞 動画に書き出す</button><button id="cancelBtn" hidden>やめる</button></div>
+  <progress id="expBar" max="100" value="0" hidden></progress>
+  <div id="expMsg" role="status"></div>
+  <div id="result" class="row" hidden><button id="shareBtn">📲 共有して保存（iPhone はこちら→ビデオを保存）</button><a id="saveLink">ファイルとして保存</a></div>
+  <div id="status" role="status"></div>
+  <button id="retry" hidden>もう一度読み込む</button>
+  <div id="warnings"></div>
+  <div class="row"><select id="runSel" aria-label="走行" disabled></select></div>
+  <div class="row"><select id="lapSel" aria-label="周" disabled></select></div>
+  <div class="row"><select id="ghostSel" aria-label="教師データの走行" disabled><option value="">教師データ：なし</option></select></div>
+  <div id="ghostRows" hidden>
+    <div class="row">
+      <select id="ghostLapSel" aria-label="教師の周" disabled></select>
+      <select id="alignSel" aria-label="そろえ方">
+        <option value="sector">区間でそろえる</option>
+        <option value="lap">周の頭でそろえる</option>
+      </select>
+    </div>
+    <div class="row"><label><input type="checkbox" id="ghostShow" checked> 教師データを表示</label></div>
+    <div id="ghostStatus" role="status"></div>
+  </div>
+  <div class="row">
+    <label for="courseFile">コースファイル（.rrc）</label>
+    <input id="courseFile" type="file" disabled>
+    <span id="courseName"></span>
+  </div>
+  <div>コースファイルはこのページに含まれていません。管理者からユーザーに渡します。</div>
+  <ul id="notes">
+    <li>バンクは横G からの理論値・ライダーの姿勢は推定</li>
+    <li>G とギヤは GPS・回転数からの推定</li>
+    <li id="helmetNote" hidden>ヘルメット視点の頭の向き・画角・カメラの位置は推定（走行ログだけで作る簡易版）</li>
+    <li>路面の線の色＝アクセル開度：<span class="key" style="background:#eb2828"></span>赤＝全開付近<span class="key" style="background:#28c83c"></span>緑＝パーシャル<span class="key" style="background:#f0f0f0"></span>白＝閉</li>
+    <li id="ghostNote" hidden>点線と半透明の車体＝教師データ（差の＋は本人が遅い）。WAIT＝教師が区間の境目で待っています</li>
+  </ul>
+  <p><a href="./">← 走行解析に戻る</a></p>
+</div>
+<script src="replay-pose.js?v=__BUILD__"></script>
+<script src="replay-gl.js?v=__BUILD__"></script>
+<script src="replay-hud.js?v=__BUILD__"></script>
+<script src="replay-export.js?v=__BUILD__"></script>
+<script src="replay.js?v=__BUILD__"></script>
+<script src="update.js?v=__BUILD__"></script>
+</body>
+</html>

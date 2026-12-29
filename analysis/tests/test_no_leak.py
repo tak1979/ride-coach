@@ -7,7 +7,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 # Scan the whole ride-coach repository, not only analysis/ (riders/, vehicles/, web/ ... are published too).
 REPO = ROOT.parent if (ROOT.parent / "vehicles").is_dir() else ROOT
-TEXT = {".py", ".md", ".txt", ".yml", ".yaml", ".toml", ".cfg", ".csv", ".json", ".js", ".html",
+TEXT = {".py", ".md", ".txt", ".yml", ".yaml", ".toml", ".cfg", ".csv", ".json", ".js", ".mjs", ".html",
         ".webmanifest", ""}
 SKIP_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", ".claude", "my_logs", "node_modules"}
 

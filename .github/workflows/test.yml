@@ -43,4 +43,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test web/tests/videolib.test.mjs web/tests/analytics.test.mjs web/tests/scrub.test.mjs
+      - run: node --test web/tests/videolib.test.mjs web/tests/analytics.test.mjs web/tests/scrub.test.mjs web/tests/replay-pose.test.mjs web/tests/replay-hud.test.mjs web/tests/replay-camera.test.mjs web/tests/replay-export.test.mjs

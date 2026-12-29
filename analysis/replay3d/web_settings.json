@@ -1,0 +1,41 @@
+{
+ "vehicle_id": "yz250f_2020",
+ "car": {
+  "wheelbase": 1.475,
+  "sensor": [
+   0.26,
+   1.09
+  ],
+  "rpm_per_kmh": [
+   221,
+   180,
+   151,
+   126,
+   110
+  ],
+  "kappa": 0.32,
+  "rpm_max": 14000,
+  "rpm_red": 13700
+ },
+ "motion": {
+  "roll_hz": 0.8,
+  "bank_gain": 1.0,
+  "follow": 5.0,
+  "g_zoom": 1.5,
+  "gap": 0.5,
+  "min_follow": 9.0,
+  "look": 0.3,
+  "roll": 0.3,
+  "roll_lag": 0.0
+ },
+ "view": {
+  "height": 2.2,
+  "fov": 70.0,
+  "up": 60,
+  "width": 1280,
+  "height_px": 720,
+  "pre": 2.0,
+  "post": 1.0
+ },
+ "pose": "knee_out"
+}
